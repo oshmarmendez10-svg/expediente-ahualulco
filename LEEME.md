@@ -109,6 +109,6 @@ Este sistema tiene una base técnica seria, pero el software no basta para cumpl
 3. En **Variables** agrega:
    - `HOSPITAL_NOMBRE` = `Hospital de Especialidades Médicas Ahualulco`
    - `SESSION_SECRET` = un texto largo y aleatorio
-   - `SEED_DEMO` = `1` solo si quieres los datos ficticios de demostración (quítala después)
+   - `FOLIO_INICIAL` = número con el que debe empezar el primer folio (por ejemplo `75087`)
 4. En **Settings → Networking → Generate Domain** para obtener la dirección pública.
 5. Al primer arranque, la contraseña temporal del usuario `admin` aparece en **Deploy Logs**.

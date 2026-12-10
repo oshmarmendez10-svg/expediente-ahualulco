@@ -644,9 +644,9 @@ app.use((e, req, res, next) => {
 });
 
 // Primera vez: si no hay usuarios, crea la cuenta admin (la contraseña temporal sale en los registros del servidor).
-// Con SEED_DEMO=1 también carga los datos ficticios de demostración.
+// Los datos ficticios de demostración solo se cargan a mano en una computadora de pruebas: npm run seed -- --demo
 if (!db.prepare('SELECT COUNT(*) n FROM usuarios').get().n) {
-  require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'seed.js'), ...(process.env.SEED_DEMO === '1' ? ['--demo'] : [])], { stdio: 'inherit', env: process.env });
+  require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'seed.js')], { stdio: 'inherit', env: process.env });
 }
 
 // Usuarios iniciales del hospital: se crean una sola vez si todavía no existen. El archivo guarda solo hashes, nunca contraseñas.
