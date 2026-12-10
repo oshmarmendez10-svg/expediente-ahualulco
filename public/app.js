@@ -8,7 +8,7 @@ const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano
 const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
 const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
 
-let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital';
+let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital', minPass = 2;
 
 // ---------- utilidades ----------
 const fecha = (s) => {
@@ -369,8 +369,8 @@ function imprimir(r) {
 function cambiarPassword(forzado) {
   openDlg(`<h3>${forzado ? 'Crea tu contraseña' : 'Cambiar contraseña'}</h3>${forzado ? '<p>Por seguridad, cambia la contraseña temporal antes de continuar.</p>' : ''}
     <label>Contraseña actual<input type="password" name="actual" autocomplete="current-password" required></label>
-    <label>Contraseña nueva (mínimo 10 caracteres)<input type="password" name="nueva" autocomplete="new-password" minlength="10" required></label>
-    <label>Repite la contraseña nueva<input type="password" name="nueva2" autocomplete="new-password" minlength="10" required></label>`,
+    <label>Contraseña nueva (mínimo ${minPass} caracteres)<input type="password" name="nueva" autocomplete="new-password" minlength="${minPass}" required></label>
+    <label>Repite la contraseña nueva<input type="password" name="nueva2" autocomplete="new-password" minlength="${minPass}" required></label>`,
   async (f) => {
     if (f.get('nueva') !== f.get('nueva2')) throw new Error('Las contraseñas nuevas no coinciden');
     await api('/api/me/password', { method: 'POST', body: { actual: f.get('actual'), nueva: f.get('nueva') } });
@@ -421,12 +421,12 @@ async function vistaAdmin() {
 }
 function formUsuario(u) {
   openDlg(`<h3>${u ? 'Editar usuario' : 'Nuevo usuario'}</h3>
-    ${u ? `<p class="mut">Usuario: <b>${esc(u.usuario)}</b></p>` : '<label>Usuario (para iniciar sesión)<input name="usuario" required pattern="[a-z0-9._\\-]{3,40}" autocapitalize="none"></label>'}
+    ${u ? `<p class="mut">Usuario: <b>${esc(u.usuario)}</b></p>` : '<label>Usuario (para iniciar sesión)<input name="usuario" required pattern="[a-zñ0-9._\\-]{3,40}" autocapitalize="none"></label>'}
     <label>Nombre completo<input name="nombre" required value="${esc(u?.nombre || '')}"></label>
     <div class="fgrid"><label>Perfil<select name="rol">${opts(Object.entries(ROLES), u?.rol || 'medico')}</select></label>
     <label>Especialidad<select name="especialidad">${opts(['', ...ESPECIALIDADES, 'Enfermería', 'Recepción'], u?.especialidad)}</select></label>
     <label>Cédula profesional<input name="cedula" value="${esc(u?.cedula || '')}"></label></div>
-    <label>${u ? 'Nueva contraseña temporal (opcional)' : 'Contraseña temporal'}<input name="password" type="text" minlength="10" ${u ? '' : 'required'} autocomplete="off"></label>
+    <label>${u ? 'Nueva contraseña temporal (opcional)' : 'Contraseña temporal'}<input name="password" type="text" minlength="${minPass}" ${u ? '' : 'required'} autocomplete="off"></label>
     <p class="mut">La persona deberá cambiarla al entrar.${u ? ' Restablecerla también cierra sus sesiones y desactiva su verificación en dos pasos.' : ''}</p>
     ${u ? `<label class="chk"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''}> Cuenta activa</label>${u.bloqueado ? '<label class="chk"><input type="checkbox" name="desbloquear"> Desbloquear cuenta</label>' : ''}` : ''}`,
   async (f) => {
@@ -439,7 +439,7 @@ function formUsuario(u) {
 
 // ---------- arranque ----------
 (async () => {
-  try { const c = await fetch('/api/config').then((r) => r.json()); hospital = c.hospital; document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; }); } catch {}
+  try { const c = await fetch('/api/config').then((r) => r.json()); hospital = c.hospital; minPass = c.min_password || minPass; document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; }); } catch {}
   try { await cargarMe(); entrar(''); } catch { me = null; showPortada(); }
 })();
 })();

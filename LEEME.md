@@ -18,7 +18,7 @@ Sistema web para el expediente clínico de un hospital con varias especialidades
 **Expediente por paciente:** resumen, historia clínica, notas médicas (urgencias, ingreso, evolución, interconsulta, pre y postoperatoria, egreso, y otras), signos vitales, laboratorio e imagen con archivos PDF o imagen, recetas imprimibles, datos generales y bitácora.
 
 **Seguridad:**
-- Contraseñas cifradas con bcrypt. Mínimo 10 caracteres. Las cuentas nuevas deben cambiar su contraseña temporal al entrar.
+- Contraseñas cifradas con bcrypt. Mínimo 2 caracteres por defecto (variable `PASSWORD_MINIMO` para exigir más). Las cuentas nuevas deben cambiar su contraseña temporal al entrar.
 - Bloqueo de la cuenta 15 minutos después de 5 intentos fallidos, y límite de intentos por dirección IP.
 - Verificación en dos pasos opcional (Google Authenticator, Microsoft Authenticator o similar), desde "Mi cuenta".
 - La sesión se cierra tras 30 minutos sin actividad. Cookies `HttpOnly` y `SameSite=Strict`, y protección contra solicitudes falsificadas (CSRF).

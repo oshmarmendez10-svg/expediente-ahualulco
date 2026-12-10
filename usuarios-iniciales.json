@@ -1,0 +1,135 @@
+[
+ {
+  "usuario": "ramiro",
+  "nombre": "Ramiro",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$QMb3U84etgfGnS/b1emXPO7I5vqXmCAwGJsD6ChfzFIcpbrgWlnRu"
+ },
+ {
+  "usuario": "francisco",
+  "nombre": "Francisco",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$QzE9oStDI8RthfT9igq06.7TRM9NrNi2db2nwoVY6APmvTOzerA/e"
+ },
+ {
+  "usuario": "david",
+  "nombre": "David",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$2AhX/fPy4sBBe3ifLtxJJO6f4BTHLFHljOftRrwOkw1qGt.ZPfyJK"
+ },
+ {
+  "usuario": "luis",
+  "nombre": "Luis",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$XMLEphmFyv8cJWZNWHuktuCJnr5Ihhkr7ia1k23jv7z830SNkh1TK"
+ },
+ {
+  "usuario": "mauricio",
+  "nombre": "Mauricio",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$IWZAJCo7HNixYrKxRfsE3.Z/oy9HGRl4P2lWUG3tp.liJVE8RaIkG"
+ },
+ {
+  "usuario": "guillermo",
+  "nombre": "Guillermo",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$7ZKQ84erCd9pA32oYTUOXerl2hX.sWrzNJYYkY5z.yKWSmBcxH1z."
+ },
+ {
+  "usuario": "arturo",
+  "nombre": "Arturo",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$Pl5xJtcsFU7ZjX3yJ3.OaeDukCEt8tvkYvYFzacfw36o7dpieySQO"
+ },
+ {
+  "usuario": "triage",
+  "nombre": "Triage (enfermería)",
+  "rol": "enfermeria",
+  "especialidad": "Enfermería",
+  "hash": "$2b$12$gQtTDeq9RoZXdhAvLZToc.TjvzbRm1VNfU0SuittM0tFgqWdYu07."
+ },
+ {
+  "usuario": "carlos",
+  "nombre": "Carlos",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$2GnOip/70YphfGGJhDmbeO7mbGHrwygPmQd8MyTO4GfMQ4m.zQFua"
+ },
+ {
+  "usuario": "omar",
+  "nombre": "Omar",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$ji8JijfUAHbO2CNHd4K3g.I9sfMOLZRbbv1A.8uqg7DDhJZsdLLmW"
+ },
+ {
+  "usuario": "jonathan",
+  "nombre": "Jonathan",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$2eLAoyxJfaluyOJwOH1I/u2lhTqlgRryVBYZuPBVh3/zS9Il21.Du"
+ },
+ {
+  "usuario": "ibarra",
+  "nombre": "Ibarra",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$nWxKWfUsAKylzxTc3D2UweRYc/W0xtw8Kb7a26Q9HTf4v4EBEJsbe"
+ },
+ {
+  "usuario": "nora",
+  "nombre": "Nora",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$NUHHXYLgkwm35uWZTG1.Je/WBWFey69qTG1653ri6fvVgKrpwDYcm"
+ },
+ {
+  "usuario": "diana",
+  "nombre": "Diana",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$kxNFqNGP/E6R7Q/okW9RHeecCN6HbIil8ZNF9VXU/.EgasKGA5pnC"
+ },
+ {
+  "usuario": "muñiz",
+  "nombre": "Muñiz",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$PbM/RFZFogNOdAzfX4sABOg9VQ84JFgiComYnwRc5X6sPM2f5iJMO"
+ },
+ {
+  "usuario": "ricardo",
+  "nombre": "Ricardo",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$E3aXkA28pCk5d3d.RugCQ.MTdyj/kP5D7rIREbAE4D/FNsiS1Y5uu"
+ },
+ {
+  "usuario": "cesar",
+  "nombre": "César",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$yl.93wYlMvnBnGK.Hp2jF.FtvRqwOjDJzm7fLuJyiUrZVVnNtwsCW"
+ },
+ {
+  "usuario": "villegas",
+  "nombre": "Villegas",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$nDDhLExzHBhIay64IZV0vODcAVMrK5EGNh8ujqKOPTuA9nr9HbGZu"
+ },
+ {
+  "usuario": "chapa",
+  "nombre": "Chapa",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$2eULbHrp5W9gzrBjX.DDwuGK9I7rDKrINouo6/saziIeOEYNJ0IBW"
+ }
+]

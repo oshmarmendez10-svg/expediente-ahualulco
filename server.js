@@ -8,7 +8,7 @@ const session = require('express-session');
 const SqliteStore = require('better-sqlite3-session-store')(session);
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const multer = require('multer');
 const { authenticator } = require('otplib');
 const QRCode = require('qrcode');
@@ -17,7 +17,7 @@ const { db, registrar, verificarBitacora, sha, DATA_DIR } = require('./db');
 const PORT = Number(process.env.PORT || 3000);
 const PROD = process.env.NODE_ENV === 'production';
 const HOSPITAL = process.env.HOSPITAL_NOMBRE || 'Hospital';
-const MIN_PASS = 10;
+const MIN_PASS = Math.max(1, Number(process.env.PASSWORD_MINIMO || 2));
 
 // Secreto de sesión: del entorno o generado una vez y guardado en la carpeta de datos.
 let SECRET = process.env.SESSION_SECRET;
@@ -98,10 +98,11 @@ async function confirmaPassword(req, res) {
 }
 
 // ---------- configuración pública ----------
-app.get('/api/config', (req, res) => res.json({ hospital: HOSPITAL }));
+app.get('/api/config', (req, res) => res.json({ hospital: HOSPITAL, min_password: MIN_PASS }));
 
 // ---------- sesión ----------
-const limiteLogin = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+const limiteLogin = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${String(req.body?.usuario || '').toLowerCase()}`,
   message: { error: 'Demasiados intentos. Espera 15 minutos.' } });
 
 app.post('/api/login', limiteLogin, async (req, res) => {
@@ -487,7 +488,7 @@ app.get('/api/usuarios', auth, rol('admin'), (req, res) => res.json(db.prepare('
 app.post('/api/usuarios', auth, rol('admin'), async (req, res) => {
   const b = req.body || {};
   const usuario = txt(b.usuario, 40)?.toLowerCase();
-  if (!usuario || !/^[a-z0-9._-]{3,40}$/.test(usuario)) return err(res, 400, 'Usuario: 3 a 40 caracteres, solo letras, números, punto, guion');
+  if (!usuario || !/^[a-z0-9ñ._-]{3,40}$/.test(usuario)) return err(res, 400, 'Usuario: 3 a 40 caracteres, solo letras, números, punto, guion');
   if (!txt(b.nombre) || !['admin', 'medico', 'enfermeria', 'recepcion'].includes(b.rol)) return err(res, 400, 'Nombre y rol son obligatorios');
   if (!b.password || String(b.password).length < MIN_PASS) return err(res, 400, `Contraseña temporal de al menos ${MIN_PASS} caracteres`);
   if (q.usuarioPorNombre.get(usuario)) return err(res, 409, 'Ese usuario ya existe');
@@ -526,6 +527,18 @@ app.use((e, req, res, next) => {
 // Con SEED_DEMO=1 también carga los datos ficticios de demostración.
 if (!db.prepare('SELECT COUNT(*) n FROM usuarios').get().n) {
   require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'seed.js'), ...(process.env.SEED_DEMO === '1' ? ['--demo'] : [])], { stdio: 'inherit', env: process.env });
+}
+
+// Usuarios iniciales del hospital: se crean una sola vez si todavía no existen. El archivo guarda solo hashes, nunca contraseñas.
+const archUsuarios = path.join(__dirname, 'usuarios-iniciales.json');
+if (fs.existsSync(archUsuarios)) {
+  const ins = db.prepare('INSERT INTO usuarios (usuario, nombre, rol, especialidad, cedula, hash, cambiar_password) VALUES (?,?,?,?,?,?,0)');
+  let n = 0;
+  for (const u of JSON.parse(fs.readFileSync(archUsuarios, 'utf8'))) {
+    if (q.usuarioPorNombre.get(u.usuario)) continue;
+    ins.run(u.usuario, u.nombre, u.rol, u.especialidad || null, u.cedula || null, u.hash); n++;
+  }
+  if (n) { registrar({ usuario: 'sistema', accion: 'Alta de usuarios iniciales', detalle: `${n} usuarios` }); console.log(`Usuarios iniciales creados: ${n}`); }
 }
 
 app.listen(PORT, () => console.log(`Expediente clínico en http://localhost:${PORT}`));
