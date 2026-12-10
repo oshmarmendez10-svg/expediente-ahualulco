@@ -538,14 +538,14 @@ const ultimoDoc = (p, tipo, aid) => {
   return docs.filter((d) => d.aid === aid).pop() || docs.sort((x, y) => (x.fecha < y.fecha ? 1 : -1))[0] || null;
 };
 const medsDe = (p, aid) => ultimoDoc(p, 'indicaciones', aid)?.datos.meds || [];
-const medsTexto = (meds) => meds.map((m) => m.m + (m.d ? ' — ' + m.d : '')).join('\n');
+const medsTexto = (meds) => meds.map((m) => m.m + (m.d ? ' — ' + m.d : '') + (m.du ? ' · ' + m.du : '')).join('\n');
 const alergiasTxt = (p) => (p.alergias.length ? p.alergias.map((a) => a.sustancia).join(', ') : 'Ninguna');
 const campo = (n, l, v = '', cls = '') => `<label class="${cls}">${l}<input name="${n}" value="${esc(v)}"></label>`;
 const area = (n, l, v = '', extra = '') => `<label>${l}${extra}<textarea name="${n}">${esc(v)}</textarea></label>`;
 const svCampos = (s = {}) => `<div class="fgrid">${campo('ta', 'TA (mmHg)', s.ta)}${campo('fc', 'FC (lpm)', s.fc)}${campo('fr', 'FR (rpm)', s.fr)}${campo('temp', 'T° (°C)', s.temp)}${campo('sat', 'SAT O₂ (%)', s.sat)}${campo('peso', 'Peso (kg)', s.peso)}${campo('talla', 'Talla', s.talla)}</div>`;
 const leerSv = (f) => ({ ta: f.get('ta'), fc: f.get('fc'), fr: f.get('fr'), temp: f.get('temp'), sat: f.get('sat'), peso: f.get('peso'), talla: f.get('talla') });
-const filasMeds = (meds) => { const r = [...meds]; while (r.length < 5) r.push({ m: '', d: '' }); return r.map((m) => `<div class="rxitem"><label>Medicamento<input name="med_m" value="${esc(m.m)}"></label><label>Dosis, vía y horario<input name="med_d" value="${esc(m.d)}"></label><span></span><span></span></div>`).join(''); };
-const leerMeds = (f) => { const m = f.getAll('med_m'), d = f.getAll('med_d'); return m.map((x, i) => ({ m: x.trim(), d: (d[i] || '').trim() })).filter((x) => x.m); };
+const filasMeds = (meds) => { const r = [...meds]; while (r.length < 5) r.push({ m: '', d: '', du: '' }); return r.map((m) => `<div class="rxitem"><label>Medicamento y presentación<input name="med_m" value="${esc(m.m)}" placeholder="Metformina tabletas 850 mg"></label><label>Dosis, vía y frecuencia<input name="med_d" value="${esc(m.d)}" placeholder="1 tableta vía oral cada 24 horas"></label><label>Duración<input name="med_du" value="${esc(m.du || '')}" placeholder="30 días / sin suspender"></label><span></span></div>`).join(''); };
+const leerMeds = (f) => { const m = f.getAll('med_m'), d = f.getAll('med_d'), du = f.getAll('med_du'); return m.map((x, i) => ({ m: x.trim(), d: (d[i] || '').trim(), du: (du[i] || '').trim() })).filter((x) => x.m); };
 
 function vistaFormatos(p) {
   if (docForm) return formularioDoc(p);
@@ -563,7 +563,10 @@ function vistaFormatos(p) {
   return nueva + (lista || '<p class="empty">Aún no hay atenciones con folio.</p>') + viejas;
 }
 
+const faltanDatos = () => ['cedula', 'domicilio', 'universidad'].filter((k) => !me[k]);
 function formularioDoc(p) {
+  if (faltanDatos().length) return `<div class="card"><h3>Faltan tus datos para formatos</h3><p>Para emitir formatos con validez, el encabezado debe llevar tu cédula profesional, la institución que expidió tu título y el domicilio del consultorio.</p>
+    <div class="row"><button class="btn" data-fmt="perfil">Capturar mis datos</button><button type="button" data-fmt="cancel">Regresar</button></div></div>`;
   const a = p.atenciones.find((x) => x.id === docForm.aid), t = docForm.tipo, s = a.signos || {};
   const hc = ultimoDoc(p, 'historia')?.datos || {};
   const dx = campo('diagnostico', 'Diagnóstico', a.diagnostico || '');
@@ -606,6 +609,7 @@ function datosDoc(t, f) {
   }
   if (t === 'laboratorio' && !d.lab.length && !d.otros_cual && !d.cultivo) throw new Error('Marca al menos un estudio');
   if (t === 'indicaciones' && !d.meds.length && !d.otras.length) throw new Error('Agrega al menos un medicamento o una indicación');
+  if (t === 'indicaciones' && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
   if (t === 'imagen' && !d.estudios.some((x) => x.e)) throw new Error('Escribe al menos un estudio');
   return d;
 }
@@ -637,7 +641,7 @@ function hojaDoc(p, a, doc) {
   const cab = (lab) => encabezado(m) + filaPaciente(p, a, d, lab) + diag(d);
   if (t === 'indicaciones') return `<section class="hoja">${cab()}${banda('INDICACIONES MÉDICAS')}${svFila(d.signos)}
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Dieta', up(d.dieta))}${celda('Alergias / nota', up(d.alergias))}</div>
-    <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}`), 5)}
+    <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}${x.du ? ' · ' + up(x.du) : ''}`), 5)}
     <div class="st">Otras indicaciones</div>${renglones(d.otras.map(up), 9)}${firma(m)}${pie(m)}</section>`;
   if (t === 'laboratorio') {
     const sel = new Set(d.lab);
@@ -676,6 +680,7 @@ $('#view').addEventListener('click', (e) => {
   const k = b.dataset.fmt;
   if (k === 'nuevo') { docForm = { aid: Number(b.dataset.aid), tipo: b.dataset.tipo }; render(); $('#pane').scrollIntoView({ behavior: 'smooth' }); }
   if (k === 'cancel') { docForm = null; render(); }
+  if (k === 'perfil') { miCuenta(); setTimeout(() => dlgForm.querySelector('[data-cta=perfil]')?.click(), 0); }
   if (k === 'print') imprimirDoc(Number(b.dataset.aid), Number(b.dataset.did));
 });
 
@@ -708,7 +713,7 @@ dlgForm.addEventListener('click', async (e) => {
       <div class="fgrid"><label>Teléfono<input name="telefono" value="${esc(me.telefono || '')}"></label><label>Correo (opcional)<input name="correo" type="email" value="${esc(me.correo || '')}"></label></div>
       <label>Domicilio del consultorio<input name="domicilio" value="${esc(me.domicilio || '')}" placeholder="Calle, número, C.P., municipio"></label>
       <p class="mut">El nombre lo cambia el administrador.</p>`,
-      async (f) => { await api('/api/me/perfil', { method: 'PUT', body: Object.fromEntries(f) }); await cargarMe(); toast('Datos guardados'); });
+      async (f) => { await api('/api/me/perfil', { method: 'PUT', body: Object.fromEntries(f) }); await cargarMe(); toast('Datos guardados'); if (ch && docForm && cur) setTimeout(render, 0); });
     if (c === 'totpOn') {
       const r = await api('/api/me/totp/preparar', { method: 'POST' });
       openDlg(`<h3>Verificación en dos pasos</h3><p>Escanea el código con Google Authenticator, Microsoft Authenticator o similar. Luego escribe el código de 6 dígitos.</p>
