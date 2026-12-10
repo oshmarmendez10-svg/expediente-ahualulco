@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=5">
+<link rel="stylesheet" href="/styles.css?v=6">
 </head>
 <body>
 
@@ -59,11 +59,11 @@
   </header>
   <div class="wrap" id="wrap">
     <aside class="side" id="side">
-      <input id="q" type="search" placeholder="Buscar nombre, expediente o CURP" aria-label="Buscar paciente">
+      <input id="q" type="search" placeholder="Buscar paciente" aria-label="Buscar paciente">
       <select id="area" aria-label="Filtrar por área">
         <option value="">Todas las áreas</option><option>Urgencias</option><option>Hospitalización</option><option>Terapia intensiva</option><option>Quirófano</option><option>Consulta externa</option><option>Alta</option>
       </select>
-      <button id="bNuevo" class="btn" hidden>+ Nuevo paciente</button>
+      <button id="bNuevo" class="btn" hidden>+ Paciente</button>
       <ul class="pl" id="pl"></ul>
     </aside>
     <main id="view"></main>
@@ -73,6 +73,6 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <div id="print" aria-hidden="true"></div>
-<script src="/app.js?v=5"></script>
+<script src="/app.js?v=6"></script>
 </body>
 </html>

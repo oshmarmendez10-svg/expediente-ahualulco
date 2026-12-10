@@ -148,9 +148,9 @@ function pintarLista() {
   $('#pl').innerHTML = lista.length ? lista.map((p, i) => {
     const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
     return `<li><button data-pid="${p.id}" aria-current="${p.id === cur}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>
-      <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${esc(p.expediente)} · ${e.v} ${e.u} · ${esc(p.especialidad || 'Sin especialidad')}</small>
+      <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${e.v} ${e.u} · ${esc(p.expediente)}</small>
       <span><span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · ' + esc(p.cama) : ''}</span>${p.n_alergias ? ' <span class="tag alg-dot">· Alergias</span>' : ''}</span></button></li>`;
-  }).join('') : '<li class="empty">Sin resultados.</li>';
+  }).join('') : ($('#q').value || $('#area').value ? '<li class="empty">Sin resultados.</li>' : '<li class="empty">Aún no hay pacientes. Regístralos con + Paciente.</li>');
 }
 $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pid]'); if (b) { tab = 'res'; editNota = null; docForm = null; abrir(Number(b.dataset.pid)); } });
 
