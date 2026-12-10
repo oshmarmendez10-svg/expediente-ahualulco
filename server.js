@@ -522,4 +522,10 @@ app.use((e, req, res, next) => {
   err(res, 500, /inalterable|firmada|no se puede|no se borran/.test(e.message) ? e.message : 'Error interno');
 });
 
+// Primera vez: si no hay usuarios, crea la cuenta admin (la contraseña temporal sale en los registros del servidor).
+// Con SEED_DEMO=1 también carga los datos ficticios de demostración.
+if (!db.prepare('SELECT COUNT(*) n FROM usuarios').get().n) {
+  require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'seed.js'), ...(process.env.SEED_DEMO === '1' ? ['--demo'] : [])], { stdio: 'inherit', env: process.env });
+}
+
 app.listen(PORT, () => console.log(`Expediente clínico en http://localhost:${PORT}`));

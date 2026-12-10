@@ -36,7 +36,7 @@ Necesitas **Node.js 20 o más reciente**.
 ```bash
 npm install
 cp .env.example .env        # ajusta el nombre del hospital y demás valores
-npm run seed                # crea la cuenta admin y muestra su contraseña temporal
+npm run seed                # crea la cuenta admin y muestra su contraseña temporal (también ocurre solo al primer arranque)
 npm start                   # abre http://localhost:3000
 ```
 
@@ -101,3 +101,14 @@ Este sistema tiene una base técnica seria, pero el software no basta para cumpl
 5. **Infraestructura.** HTTPS, servidor con acceso restringido, respaldos diarios fuera del sitio, disco cifrado y un plan de recuperación probado.
 6. **Pruebas con el personal** antes de usarlo en serio: médicos, enfermería y recepción usándolo una o dos semanas con datos ficticios.
 7. **Escala.** SQLite funciona bien para un hospital mediano con decenas de usuarios a la vez. Si crece mucho, conviene migrar a PostgreSQL.
+
+## Publicarlo en Railway
+
+1. En Railway: **New project → GitHub** y elige este repositorio. Railway usa el `Dockerfile` automáticamente.
+2. En el servicio: **Settings → Volumes → Add volume**, ruta de montaje `/data`.
+3. En **Variables** agrega:
+   - `HOSPITAL_NOMBRE` = `Hospital Ahualulco`
+   - `SESSION_SECRET` = un texto largo y aleatorio
+   - `SEED_DEMO` = `1` solo si quieres los datos ficticios de demostración (quítala después)
+4. En **Settings → Networking → Generate Domain** para obtener la dirección pública.
+5. Al primer arranque, la contraseña temporal del usuario `admin` aparece en **Deploy Logs**.
