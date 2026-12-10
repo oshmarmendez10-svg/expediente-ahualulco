@@ -8,7 +8,14 @@ const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano
 const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
 const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
 
-let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital', minPass = 2;
+let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital de Especialidades Médicas Ahualulco', minPass = 2, todos = [];
+function ponerHospital(n) {
+  hospital = n || hospital;
+  document.querySelectorAll('.hosp-nombre').forEach((x) => { x.textContent = hospital; });
+  const t = $('#pTitulo'), i = hospital.lastIndexOf(' ');
+  if (t) { const pre = document.createElement('span'); pre.className = 'pre'; pre.textContent = i > 0 ? hospital.slice(0, i) : ''; t.replaceChildren(pre, document.createTextNode(i > 0 ? hospital.slice(i + 1) : hospital)); }
+  document.title = 'Expediente clínico · ' + hospital;
+}
 
 // ---------- utilidades ----------
 const fecha = (s) => {
@@ -76,7 +83,7 @@ const confirmar = (titulo, texto, ok = 'Confirmar') => new Promise((res) => {
 function showPortada() {
   $('#portada').hidden = false;
   $('#fLogin').hidden = !!me; $('#pEntrar').hidden = !me;
-  if (!me) { $('#app').hidden = true; $('#fLogin').reset(); $('#lCodigo').hidden = true; setTimeout(() => $('#fLogin [name=usuario]').focus(), 50); }
+  if (!me) { document.body.className = ''; $('#app').hidden = true; $('#fLogin').reset(); $('#lCodigo').hidden = true; setTimeout(() => $('#fLogin [name=usuario]').focus(), 50); }
 }
 $('#fLogin').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -96,8 +103,8 @@ $('#portada').addEventListener('click', (e) => {
 });
 
 async function cargarMe() {
-  me = await api('/api/me'); csrf = me.csrf; hospital = me.hospital || hospital;
-  document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; });
+  me = await api('/api/me'); csrf = me.csrf; ponerHospital(me.hospital);
+  document.body.className = 'rol-' + me.rol;
   $('#quien').textContent = `${me.nombre} · ${ROLES[me.rol]}${me.especialidad && me.rol !== 'recepcion' ? ' · ' + me.especialidad : ''}`;
 }
 
@@ -110,6 +117,8 @@ function entrar(area) {
   if (admin) return vistaAdmin();
   $('#area').value = area ?? '';
   if (!medicos.length) api('/api/medicos').then((m) => { medicos = m; }).catch(() => {});
+  $('#bInicio').hidden = me.rol !== 'medico';
+  if (me.rol === 'medico') { cur = null; cargarLista(false); return vistaInicio(); }
   cargarLista(true);
 }
 
@@ -119,6 +128,7 @@ document.querySelectorAll('.top .home').forEach((el) => {
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showPortada(); } });
 });
 $('#bPortada').addEventListener('click', showPortada);
+$('#bInicio').addEventListener('click', () => { cur = null; pintarLista(); vistaInicio(); });
 $('#bSalir').addEventListener('click', async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} me = null; cur = null; ch = null; showPortada(); });
 $('#bCuenta').addEventListener('click', () => miCuenta());
 
@@ -167,11 +177,18 @@ function render() {
   $('#view').innerHTML = `<section class="ph"><div class="big">${e.v}<small>${e.u}</small></div><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
     <div class="meta"><span>Expediente <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
-    <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}</section>
+    <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
+    ${esMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Receta</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button></div>` : ''}</section>
     <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>${l}</button>`).join('')}</nav>
     <section class="pane" id="pane">${(VISTAS[tab] || VISTAS.dat)(p)}</section>`;
 }
-$('#view').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
+$('#view').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; render(); return; }
+  const qa = e.target.closest('[data-qa]')?.dataset.qa; if (!qa) return;
+  if (qa === 'inicio') { cur = null; pintarLista(); return vistaInicio(); }
+  if (qa === 'cita') return dlgCita(ch);
+  tab = qa; editNota = null; render(); $('#pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 
 const esMed = () => me.rol === 'medico', esClin = () => me.rol === 'medico' || me.rol === 'enfermeria';
 const ultimosSignos = (s) => s ? `<dl><dt>Fecha</dt><dd>${fecha(s.fecha)}</dd>${s.ta ? `<dt>TA</dt><dd>${esc(s.ta)} mmHg</dd>` : ''}${s.fc != null ? `<dt>FC</dt><dd>${s.fc} lpm</dd>` : ''}${s.fr != null ? `<dt>FR</dt><dd>${s.fr} rpm</dd>` : ''}${s.temp != null ? `<dt>Temp</dt><dd>${s.temp} °C</dd>` : ''}${s.sat != null ? `<dt>SatO₂</dt><dd>${s.sat} %</dd>` : ''}${s.glucosa != null ? `<dt>Glucosa</dt><dd>${s.glucosa} mg/dL</dd>` : ''}<dt>Registró</dt><dd>${esc(s.registro)}</dd></dl>` : '<p class="empty">Sin registros.</p>';
@@ -272,13 +289,104 @@ function camposPaciente(p = {}) {
 }
 const datosForm = (f) => { const o = Object.fromEntries(f); o.consentimiento_privacidad = f.has('consentimiento_privacidad'); return o; };
 
-async function formPaciente() {
+async function formPaciente(desdeInicio) {
   if (!medicos.length) medicos = await api('/api/medicos').catch(() => []);
   openDlg(`<h3>Nuevo paciente</h3>${camposPaciente({ area: $('#area').value || 'Consulta externa' })}`, async (f) => {
     const r = await api('/api/pacientes', { method: 'POST', body: datosForm(f) });
-    toast(`Expediente ${r.expediente} creado`); $('#q').value = ''; await cargarLista(); tab = 'res'; abrir(r.id);
+    toast(`Expediente ${r.expediente} creado`); $('#q').value = ''; await cargarLista();
+    if (desdeInicio) return vistaInicio();
+    tab = 'res'; abrir(r.id);
   }, { ok: 'Crear expediente' });
 }
+
+
+// ---------- inicio del médico ----------
+const pad2 = (n) => String(n).padStart(2, '0');
+const localISO = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const etiquetaDia = (f) => {
+  const hoy = localISO().slice(0, 10), m = new Date(); m.setDate(m.getDate() + 1);
+  if (f === hoy) return 'Hoy'; if (f === localISO(m).slice(0, 10)) return 'Mañana';
+  const [y, mo, d] = f.split('-').map(Number);
+  return new Date(y, mo - 1, d).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+};
+const hora12 = (hm) => { const [h, m] = hm.split(':').map(Number); return { t: `${(h % 12) || 12}:${pad2(m)}`, ap: h < 12 ? 'a. m.' : 'p. m.' }; };
+const nombreP = (p) => `${p.apellidos}, ${p.nombre} · ${p.expediente}`;
+
+function formCitaHtml(pac) {
+  const d = new Date(); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+  const iso = localISO(d);
+  return `<label>Paciente${pac ? `<input value="${esc(pac.nombre + ' ' + pac.apellidos)}" disabled><input type="hidden" name="paciente_id" value="${pac.id}">`
+      : `<input name="paciente" list="dlPac" required placeholder="Escribe apellido o número de expediente" autocomplete="off"><datalist id="dlPac">${todos.map((p) => `<option value="${esc(nombreP(p))}">`).join('')}</datalist>`}</label>
+    <div class="dos"><label>Fecha<input type="date" name="fecha" required min="${localISO().slice(0, 10)}" value="${iso.slice(0, 10)}"></label>
+    <label>Hora<input type="time" name="hora" required step="900" value="${iso.slice(11)}"></label></div>
+    <div class="dos"><label>Duración<select name="duracion">${opts([[15, '15 min'], [20, '20 min'], [30, '30 min'], [45, '45 min'], [60, '1 hora'], [90, '1 h 30 min']], 30)}</select></label>
+    <label>Motivo<input name="motivo" placeholder="Ej. control, resultados, primera vez"></label></div>`;
+}
+function datosCita(f) {
+  let id = f.get('paciente_id');
+  if (!id) { const t = (f.get('paciente') || '').trim(); const p = todos.find((x) => nombreP(x) === t) || todos.find((x) => x.expediente.toLowerCase() === t.toLowerCase()); if (!p) throw new Error('Elige el paciente de la lista que aparece al escribir'); id = p.id; }
+  const fh = `${f.get('fecha')}T${f.get('hora')}`;
+  if (fh < localISO()) throw new Error('La fecha y hora ya pasaron');
+  return { paciente_id: Number(id), fecha_hora: fh, duracion: f.get('duracion'), motivo: f.get('motivo') };
+}
+function dlgCita(pac) {
+  openDlg(`<h3>Agendar cita</h3>${formCitaHtml(pac)}`, async (f) => {
+    await api('/api/citas', { method: 'POST', body: datosCita(f) }); toast('Cita agendada');
+  }, { ok: 'Agendar cita' });
+}
+
+async function vistaInicio() {
+  $('#view').innerHTML = '<div class="inicio"><p class="empty">Cargando tu día…</p></div>';
+  let d;
+  try { [d, todos] = await Promise.all([api('/api/inicio?desde=' + encodeURIComponent(localISO())), api('/api/pacientes')]); }
+  catch (x) { if (x.message !== 'sesion') toast(x.message, true); return; }
+  const h = new Date().getHours(), saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+  let diaAnt = '';
+  const citas = d.citas.map((c) => {
+    const f = c.fecha_hora.slice(0, 10), hr = hora12(c.fecha_hora.slice(11)), e = edad(c.nacimiento);
+    const cab = f !== diaAnt ? `<div class="dia">${esc(etiquetaDia(f))}</div>` : ''; diaAnt = f;
+    const dif = new Date(c.fecha_hora) - Date.now(), prox = dif < 3600e3 && dif > -1800e3;
+    return `${cab}<div class="cita${prox ? ' ahora' : ''}"><div class="hora">${hr.t}<small>${hr.ap} · ${c.duracion} min</small></div>
+      <div class="quien"><b>${esc(c.nombre)} ${esc(c.apellidos)}</b><span>${esc(c.motivo || 'Sin motivo')} · ${e.v} ${e.u}</span></div>
+      <div class="acc"><button data-ini="abrir" data-pid="${c.paciente_id}">Abrir</button><button class="btn" data-ini="atendida" data-id="${c.id}">✓ Atendida</button><button data-ini="cancelar" data-id="${c.id}">Cancelar</button></div></div>`;
+  }).join('');
+  $('#view').innerHTML = `<div class="inicio">
+    <div class="saludo"><h2>${saludo}, ${esc(me.nombre)}</h2><p>${esc(new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${me.especialidad ? ' · ' + esc(me.especialidad) : ''}</p></div>
+    <div class="kpis">
+      <button class="kpi" data-ini="ir" data-to="bCitas"><b>${d.citas_hoy}</b><span>Citas hoy</span></button>
+      <button class="kpi" data-ini="ir" data-to="bMis"><b>${d.mis_pacientes.length}</b><span>Mis pacientes</span></button>
+      <button class="kpi ${d.borradores.length ? 'alerta' : 'ok'}" data-ini="ir" data-to="bPend"><b>${d.borradores.length}</b><span>Notas por firmar</span></button>
+      <button class="kpi ${d.urgencias ? 'alerta' : ''}" data-ini="urg"><b>${d.urgencias}</b><span>Pacientes en urgencias</span></button>
+    </div>
+    <div class="split">
+      <section class="box" id="bCitas"><h3>Citas próximas <span class="tag">${d.citas.length} programadas</span></h3>
+        ${citas || '<p class="empty">No tienes citas próximas. Agenda una en el recuadro de al lado.</p>'}</section>
+      <section class="box"><h3>Agendar cita</h3><p class="help">Elige al paciente, el día y la hora. La cita aparece de inmediato en tu lista.</p>
+        <form class="fcita" data-form="cita">${formCitaHtml()}<div class="row"><button class="btn">Agendar cita</button><button type="button" class="link" data-ini="nuevo">¿Paciente nuevo? Regístralo</button></div></form></section>
+    </div>
+    <section class="box" id="bMis"><h3>Mis pacientes <span class="tag">Soy su médico tratante</span></h3>
+      ${d.mis_pacientes.length ? `<div class="mispac">${d.mis_pacientes.map((p) => { const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
+        return `<button class="pcard" data-ini="abrir" data-pid="${p.id}"><b>${esc(p.nombre)} ${esc(p.apellidos)}</b><span class="mut">${e.v} ${e.u} · ${esc(p.expediente)}</span>
+        <span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · cama ' + esc(p.cama) : ''}${p.n_alergias ? ' · ⚠ alergias' : ''}</span>
+        <span class="mut">${p.ultima_nota ? 'Última nota: ' + fecha(p.ultima_nota) : 'Sin notas firmadas'}</span></button>`; }).join('')}</div>`
+        : '<p class="empty">Todavía no tienes pacientes asignados. Cuando seas médico tratante de alguien, aparecerá aquí.</p>'}</section>
+    <section class="box" id="bPend"><h3>Notas por firmar</h3>
+      ${d.borradores.map((n) => `<div class="pend"><span><b>${esc(n.tipo)}</b> · ${esc(n.nombre)} ${esc(n.apellidos)}<br><span class="mut">${fecha(n.creada)}</span></span><button class="btn" data-ini="firmar" data-pid="${n.paciente_id}">Revisar y firmar</button></div>`).join('') || '<p class="empty">Todo firmado. Nada pendiente.</p>'}</section>
+  </div>`;
+}
+$('#view').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-ini]'); if (!b) return;
+  const a = b.dataset.ini;
+  try {
+    if (a === 'abrir' || a === 'firmar') { tab = a === 'firmar' ? 'not' : 'res'; editNota = null; window.scrollTo(0, 0); return abrir(Number(b.dataset.pid), true); }
+    if (a === 'ir') return document.getElementById(b.dataset.to)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (a === 'urg') { $('#area').value = 'Urgencias'; return cargarLista(true); }
+    if (a === 'nuevo') return formPaciente(true);
+    if (a === 'atendida') { await api(`/api/citas/${b.dataset.id}/estado`, { method: 'POST', body: { estado: 'Atendida' } }); toast('Cita marcada como atendida'); }
+    if (a === 'cancelar') { if (!(await confirmar('Cancelar cita', 'La cita se quitará de tu lista. Queda registrada en la bitácora.', 'Cancelar cita'))) return; await api(`/api/citas/${b.dataset.id}/estado`, { method: 'POST', body: { estado: 'Cancelada' } }); toast('Cita cancelada'); }
+    vistaInicio();
+  } catch (x) { if (x.message !== 'sesion') toast(x.message, true); }
+});
 
 // ---------- acciones dentro del expediente ----------
 $('#view').addEventListener('submit', async (e) => {
@@ -287,6 +395,7 @@ $('#view').addEventListener('submit', async (e) => {
   const fd = new FormData(f), tipo = f.dataset.form, id = cur, b = e.submitter;
   if (b) b.disabled = true;
   try {
+    if (tipo === 'cita') { await api('/api/citas', { method: 'POST', body: datosCita(fd) }); toast('Cita agendada'); return vistaInicio(); }
     if (tipo === 'historia') { await api(`/api/pacientes/${id}/historia`, { method: 'PUT', body: Object.fromEntries(fd) }); toast('Historia clínica guardada'); }
     if (tipo === 'paciente') { await api(`/api/pacientes/${id}`, { method: 'PUT', body: datosForm(fd) }); toast('Datos actualizados'); cargarLista(); }
     if (tipo === 'signos') { await api(`/api/pacientes/${id}/signos`, { method: 'POST', body: Object.fromEntries(fd) }); toast('Signos vitales guardados'); }
@@ -439,7 +548,7 @@ function formUsuario(u) {
 
 // ---------- arranque ----------
 (async () => {
-  try { const c = await fetch('/api/config').then((r) => r.json()); hospital = c.hospital; minPass = c.min_password || minPass; document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; }); } catch {}
+  try { const c = await fetch('/api/config').then((r) => r.json()); minPass = c.min_password || minPass; ponerHospital(c.hospital); } catch {}
   try { await cargarMe(); entrar(''); } catch { me = null; showPortada(); }
 })();
 })();

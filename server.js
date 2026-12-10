@@ -16,7 +16,7 @@ const { db, registrar, verificarBitacora, sha, DATA_DIR } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
 const PROD = process.env.NODE_ENV === 'production';
-const HOSPITAL = process.env.HOSPITAL_NOMBRE || 'Hospital';
+const HOSPITAL = process.env.HOSPITAL_NOMBRE || 'Hospital de Especialidades Médicas Ahualulco';
 const MIN_PASS = Math.max(1, Number(process.env.PASSWORD_MINIMO || 2));
 
 // Secreto de sesión: del entorno o generado una vez y guardado en la carpeta de datos.
@@ -469,6 +469,54 @@ app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, async (r
   })();
   log(req, 'Emitió receta', req.pac.id, `#${id}: ${items.map((i) => i.medicamento).join(', ')}`);
   res.json({ id });
+});
+
+
+// ---------- inicio del médico y citas ----------
+const FH = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+app.get('/api/inicio', auth, rol('medico'), (req, res) => {
+  const desde = FH.test(req.query.desde || '') ? req.query.desde : new Date().toISOString().slice(0, 16);
+  const hoy = desde.slice(0, 10), me = req.user.id;
+  const mis = db.prepare(`SELECT p.id, p.expediente, p.nombre, p.apellidos, p.nacimiento, p.sexo, p.area, p.cama, p.especialidad,
+      (SELECT COUNT(*) FROM alergias a WHERE a.paciente_id = p.id AND a.activa = 1) AS n_alergias,
+      (SELECT MAX(COALESCE(firmada, creada)) FROM notas n WHERE n.paciente_id = p.id AND n.estado = 'firmada') AS ultima_nota
+    FROM pacientes p WHERE p.tratante_id = ? AND p.area <> 'Alta'
+    ORDER BY CASE p.area WHEN 'Urgencias' THEN 0 WHEN 'Terapia intensiva' THEN 1 WHEN 'Quirófano' THEN 2 WHEN 'Hospitalización' THEN 3 ELSE 4 END, p.apellidos`).all(me);
+  const borradores = db.prepare(`SELECT n.id, n.tipo, n.creada, n.paciente_id, p.nombre, p.apellidos FROM notas n JOIN pacientes p ON p.id = n.paciente_id
+    WHERE n.autor_id = ? AND n.estado = 'borrador' ORDER BY n.creada DESC`).all(me);
+  const citas = db.prepare(`SELECT c.id, c.fecha_hora, c.duracion, c.motivo, c.estado, c.paciente_id, p.nombre, p.apellidos, p.expediente, p.nacimiento
+    FROM citas c JOIN pacientes p ON p.id = c.paciente_id
+    WHERE c.medico_id = ? AND c.estado = 'Programada' AND c.fecha_hora >= ? ORDER BY c.fecha_hora LIMIT 60`).all(me, `${hoy}T00:00`);
+  const urgencias = db.prepare("SELECT COUNT(*) n FROM pacientes WHERE area = 'Urgencias'").get().n;
+  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length });
+});
+
+app.post('/api/citas', auth, rol('medico', 'recepcion'), (req, res) => {
+  const b = req.body || {};
+  const p = q.paciente.get(Number(b.paciente_id));
+  if (!p) return err(res, 400, 'Elige un paciente de la lista');
+  const fh = txt(b.fecha_hora, 16);
+  if (!fh || !FH.test(fh)) return err(res, 400, 'Indica fecha y hora');
+  const medico = req.user.rol === 'medico' && !b.medico_id ? req.user.id : Number(b.medico_id);
+  const m = q.usuarioPorId.get(medico);
+  if (!m || m.rol !== 'medico' || !m.activo) return err(res, 400, 'Elige un médico válido');
+  const dur = [15, 20, 30, 45, 60, 90].includes(Number(b.duracion)) ? Number(b.duracion) : 30;
+  const choque = db.prepare("SELECT p.nombre, p.apellidos FROM citas c JOIN pacientes p ON p.id = c.paciente_id WHERE c.medico_id = ? AND c.fecha_hora = ? AND c.estado = 'Programada'").get(medico, fh);
+  if (choque) return err(res, 409, `Ya hay una cita a esa hora con ${choque.nombre} ${choque.apellidos}`);
+  const r = db.prepare('INSERT INTO citas (paciente_id, medico_id, fecha_hora, duracion, motivo, creada_por) VALUES (?,?,?,?,?,?)').run(p.id, medico, fh, dur, txt(b.motivo, 300), req.user.id);
+  log(req, 'Agendó cita', p.id, `${fh.replace('T', ' ')} con ${m.nombre}`);
+  res.json({ id: Number(r.lastInsertRowid) });
+});
+
+app.post('/api/citas/:cid/estado', auth, rol('medico', 'recepcion'), (req, res) => {
+  const c = db.prepare('SELECT * FROM citas WHERE id = ?').get(Number(req.params.cid));
+  if (!c) return err(res, 404, 'Cita no encontrada');
+  if (req.user.rol === 'medico' && c.medico_id !== req.user.id) return err(res, 403, 'Solo puedes cambiar tus citas');
+  const e = req.body?.estado;
+  if (!['Atendida', 'Cancelada', 'No asistió'].includes(e)) return err(res, 400, 'Estado no válido');
+  db.prepare('UPDATE citas SET estado = ? WHERE id = ?').run(e, c.id);
+  log(req, `Cita: ${e.toLowerCase()}`, c.paciente_id, c.fecha_hora.replace('T', ' '));
+  res.json({ ok: true });
 });
 
 // ---------- bitácora ----------

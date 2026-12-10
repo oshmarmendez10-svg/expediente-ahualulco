@@ -116,6 +116,17 @@ db.transaction(() => {
     }
   }
 })();
+{
+  const pad = (n) => String(n).padStart(2, '0');
+  const fh = (dias, h) => { const d = new Date(); d.setDate(d.getDate() + dias); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${h}`; };
+  const ids = db.prepare('SELECT id FROM pacientes ORDER BY id').all().map((x) => x.id);
+  const insC = db.prepare('INSERT INTO citas (paciente_id, medico_id, fecha_hora, motivo, creada_por) VALUES (?,?,?,?,?)');
+  insC.run(ids[1], U.lperez, fh(0, '16:00'), 'Revisión de glucosa y resultado de urocultivo', U.mdiaz);
+  insC.run(ids[5], U.lperez, fh(1, '10:30'), 'Valoración por pirosis, interconsulta', U.mdiaz);
+  insC.run(ids[4], U.lperez, fh(3, '09:00'), 'Primera vez: control de hipertensión', U.lperez);
+  insC.run(ids[4], U.ireyes, fh(28, '11:00'), 'Control postoperatorio de muñeca', U.ireyes);
+  insC.run(ids[5], U.mluna, fh(5, '08:30'), 'Endoscopia alta programada', U.mluna);
+}
 registrar({ usuario: 'sistema', accion: 'Datos de demostración', detalle: `${pacientes.length} pacientes ficticios` });
 
 console.log('Datos de DEMOSTRACIÓN creados (todo es ficticio).');

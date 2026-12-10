@@ -163,3 +163,59 @@ dialog::backdrop{background:rgba(20,40,60,.45)}
   #print ol{padding-left:20px}#print li{margin:6px 0}
   #print .firma-linea{margin-top:40mm;border-top:1px solid #000;width:70mm;text-align:center;padding-top:4px}
 }
+
+/* ---------- nombre oficial en portada ---------- */
+.ptx h1 .pre{display:block;font-size:.4em;line-height:1.15;letter-spacing:.06em;margin-bottom:6px}
+
+/* ---------- vista del médico: degradado y formas amables ---------- */
+body.rol-medico{min-height:100vh;background:linear-gradient(180deg,#cfe7f8 0%,#e7f3fc 30%,#f7fbfe 60%,#fff 85%) fixed}
+body.rol-medico .top{border-bottom-color:rgba(41,104,159,.15)}
+body.rol-medico .side{border-right-color:rgba(41,104,159,.15)}
+body.rol-medico button{border-radius:10px}
+body.rol-medico .tabs button,body.rol-medico .pl button,body.rol-medico .link{border-radius:0}
+body.rol-medico .pl button[aria-current=true]{background:rgba(255,255,255,.85)}
+body.rol-medico textarea,body.rol-medico .login{border-radius:8px}
+.qa{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.qa button{min-height:44px;font-size:12px}
+
+/* ---------- inicio del médico ---------- */
+.inicio{padding:28px max(3vw,16px) 60px;display:grid;gap:24px;max-width:1180px}
+.saludo h2{font-size:clamp(26px,3.4vw,40px);text-transform:none;letter-spacing:0;font-weight:700}
+.saludo p{margin:4px 0 0;color:var(--mut);font-size:16px}
+.saludo p::first-letter{text-transform:uppercase}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;text-align:left;display:grid;gap:4px;min-height:auto;text-transform:none;letter-spacing:0;box-shadow:0 10px 28px -20px rgba(41,104,159,.6)}
+.kpi:hover{border-color:var(--sky);transform:translateY(-1px)}
+.kpi b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:44px;line-height:1;color:var(--pri)}
+.kpi span{font-size:14px;color:var(--mut)}
+.kpi.alerta b{color:var(--red)}.kpi.ok b{color:var(--grn)}
+.split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:920px){.split{grid-template-columns:1fr}}
+.box{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 14px 34px -26px rgba(41,104,159,.7)}
+.box h3{font-size:16px;letter-spacing:.06em;margin-bottom:6px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.box .help{margin:0 0 12px;color:var(--mut);font-size:14px}
+.dia{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--grn);font-weight:600;margin:16px 0 2px}
+.dia:first-of-type{margin-top:4px}
+.cita{display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.cita:last-child{border-bottom:0}
+.cita .hora{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:600;font-size:30px;line-height:1;color:var(--pri);white-space:nowrap}
+.cita .hora small{display:block;font-family:Barlow,sans-serif;font-size:11px;color:var(--mut);letter-spacing:.06em;margin-top:2px}
+.cita .quien b{display:block;font-size:15px}
+.cita .quien span{color:var(--mut);font-size:14px}
+.cita .acc{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cita .acc button{min-height:36px;padding:0 12px;font-size:11px}
+.cita.ahora{background:linear-gradient(90deg,rgba(120,167,116,.14),transparent);border-radius:10px;padding-inline:10px}
+@media(max-width:560px){.cita{grid-template-columns:64px minmax(0,1fr)}.cita .acc{grid-column:1/-1;justify-content:flex-start}}
+.fcita{display:grid;gap:14px}
+.fcita .dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mispac{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-align:left;display:grid;gap:3px;min-height:auto;text-transform:none;letter-spacing:0;font-size:14px}
+.pcard:hover{border-color:var(--pri);box-shadow:0 10px 24px -18px rgba(41,104,159,.8)}
+.pcard b{font-size:15px;color:var(--ink)}
+.pcard .tag{margin-top:4px}
+.pend{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.pend:last-child{border-bottom:0}
+.cita{grid-template-columns:78px minmax(0,1fr)}
+.cita .acc{grid-column:2;justify-content:flex-start;margin-top:4px}
+body.rol-medico .pl button{background:transparent}
+body.rol-medico .pl button:hover{background:rgba(255,255,255,.6)}

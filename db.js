@@ -165,6 +165,18 @@ CREATE TRIGGER IF NOT EXISTS bitacora_fija BEFORE UPDATE ON bitacora BEGIN SELEC
 CREATE TRIGGER IF NOT EXISTS bitacora_sin_borrar BEFORE DELETE ON bitacora BEGIN SELECT RAISE(ABORT, 'La bitácora no se puede borrar'); END;
 CREATE TRIGGER IF NOT EXISTS paciente_sin_borrar BEFORE DELETE ON pacientes BEGIN SELECT RAISE(ABORT, 'Los expedientes no se borran'); END;
 
+CREATE TABLE IF NOT EXISTS citas (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  medico_id INTEGER NOT NULL REFERENCES usuarios(id),
+  fecha_hora TEXT NOT NULL,
+  duracion INTEGER NOT NULL DEFAULT 30,
+  motivo TEXT,
+  estado TEXT NOT NULL DEFAULT 'Programada' CHECK (estado IN ('Programada','Atendida','Cancelada','No asistió')),
+  creada_por INTEGER REFERENCES usuarios(id),
+  creada TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_citas_med ON citas(medico_id, fecha_hora);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);

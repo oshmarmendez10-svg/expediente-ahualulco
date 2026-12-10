@@ -1,4 +1,4 @@
-# Expediente clínico electrónico · Hospital Ahualulco
+# Expediente clínico electrónico · Hospital de Especialidades Médicas Ahualulco
 
 Sistema web para el expediente clínico de un hospital con varias especialidades. Tiene servidor, base de datos, usuarios con contraseña, perfiles con permisos distintos, notas firmadas que no se pueden alterar y una bitácora de todo lo que pasa.
 
@@ -107,7 +107,7 @@ Este sistema tiene una base técnica seria, pero el software no basta para cumpl
 1. En Railway: **New project → GitHub** y elige este repositorio. Railway usa el `Dockerfile` automáticamente.
 2. En el servicio: **Settings → Volumes → Add volume**, ruta de montaje `/data`.
 3. En **Variables** agrega:
-   - `HOSPITAL_NOMBRE` = `Hospital Ahualulco`
+   - `HOSPITAL_NOMBRE` = `Hospital de Especialidades Médicas Ahualulco`
    - `SESSION_SECRET` = un texto largo y aleatorio
    - `SEED_DEMO` = `1` solo si quieres los datos ficticios de demostración (quítala después)
 4. En **Settings → Networking → Generate Domain** para obtener la dirección pública.
