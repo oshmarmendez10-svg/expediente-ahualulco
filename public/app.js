@@ -1,0 +1,445 @@
+// Interfaz del expediente clínico. Todo dato que viene del servidor se escapa antes de mostrarse.
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ESPECIALIDADES = ['Urgencias', 'Medicina Interna', 'Ginecología', 'Pediatría', 'Cirugía General', 'Cirugía Vascular', 'Traumatología y Ortopedia', 'Urología', 'Gastroenterología'];
+const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano', 'Consulta externa', 'Alta'];
+const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
+const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
+
+let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital';
+
+// ---------- utilidades ----------
+const fecha = (s) => {
+  if (!s) return '';
+  const d = new Date(/T/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+  return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+const edad = (n) => {
+  if (!n) return '';
+  const [y, m, d] = n.split('-').map(Number), h = new Date();
+  let a = h.getFullYear() - y; if (h.getMonth() + 1 < m || (h.getMonth() + 1 === m && h.getDate() < d)) a--;
+  if (a >= 2) return { v: a, u: 'años' };
+  const meses = (h.getFullYear() - y) * 12 + (h.getMonth() + 1 - m) - (h.getDate() < d ? 1 : 0);
+  return { v: Math.max(meses, 0), u: 'meses' };
+};
+const opts = (arr, sel) => arr.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${String(v) === String(sel ?? '') ? ' selected' : ''}>${esc(l)}</option>`; }).join('');
+function toast(m, bad) { const t = $('#toast'); t.textContent = m; t.classList.toggle('bad', !!bad); t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2800); }
+
+async function api(url, { method = 'GET', body, form } = {}) {
+  const o = { method, headers: { 'x-csrf': csrf }, credentials: 'same-origin' };
+  if (form) o.body = form; else if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
+  const r = await fetch(url, o);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && url !== '/api/login' && url !== '/api/me' && !url.startsWith('/api/me/') && !(body && 'password' in body)) {
+    me = null; showPortada(); toast('Tu sesión terminó. Vuelve a iniciar sesión.', true); throw new Error('sesion');
+  }
+  if (!r.ok) throw new Error(data.error || 'Error inesperado');
+  return data;
+}
+
+// ---------- diálogo ----------
+const dlg = $('#dlg'), dlgForm = $('#dlgForm');
+let dlgHandler = null, dlgForced = false;
+function openDlg(html, onSubmit, { forced = false, ok = 'Guardar', cancel = 'Cancelar', danger = false } = {}) {
+  dlgForced = forced; dlgHandler = onSubmit;
+  dlgForm.innerHTML = html + `<p class="lerr" data-derr role="alert"></p><div class="row">${onSubmit ? `<button class="btn${danger ? ' danger' : ''}" value="ok">${esc(ok)}</button>` : ''}${forced ? '' : `<button type="button" data-close>${esc(cancel)}</button>`}</div>`;
+  if (!dlg.open) dlg.showModal();
+  dlgForm.querySelector('input:not([type=hidden]),textarea,select')?.focus();
+}
+const closeDlg = () => { dlgForced = false; dlg.close(); };
+dlg.addEventListener('cancel', (e) => { if (dlgForced) e.preventDefault(); });
+dlgForm.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeDlg(); });
+dlgForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!dlgHandler) return closeDlg();
+  const b = dlgForm.querySelector('button.btn'); b.disabled = true;
+  try { if ((await dlgHandler(new FormData(dlgForm), dlgForm)) !== false) closeDlg(); }
+  catch (x) { if (x.message !== 'sesion') dlgForm.querySelector('[data-derr]').textContent = x.message; }
+  finally { b.disabled = false; }
+});
+const pedirPassword = (titulo, extra = '') => new Promise((res) => {
+  let dado = false;
+  openDlg(`<h3>${esc(titulo)}</h3>${extra}<p class="mut">Tu contraseña funciona como firma. Queda registrado quién firmó y cuándo.</p>
+    <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>`,
+  async (f) => { dado = true; res({ password: f.get('password'), datos: f }); }, { ok: 'Firmar' });
+  dlg.addEventListener('close', () => { if (!dado) res(null); }, { once: true });
+});
+const confirmar = (titulo, texto, ok = 'Confirmar') => new Promise((res) => {
+  let dado = false;
+  openDlg(`<h3>${esc(titulo)}</h3><p>${esc(texto)}</p>`, async () => { dado = true; res(true); }, { ok, danger: true });
+  dlg.addEventListener('close', () => { if (!dado) res(false); }, { once: true });
+});
+
+// ---------- portada e inicio de sesión ----------
+function showPortada() {
+  $('#portada').hidden = false;
+  $('#fLogin').hidden = !!me; $('#pEntrar').hidden = !me;
+  if (!me) { $('#app').hidden = true; $('#fLogin').reset(); $('#lCodigo').hidden = true; setTimeout(() => $('#fLogin [name=usuario]').focus(), 50); }
+}
+$('#fLogin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target), b = e.target.querySelector('button');
+  $('#lErr').textContent = ''; b.disabled = true;
+  try {
+    const r = await api('/api/login', { method: 'POST', body: Object.fromEntries(f) });
+    if (r.requiere_codigo) { $('#lCodigo').hidden = false; $('#fLogin [name=codigo]').focus(); $('#lErr').textContent = 'Escribe el código de tu aplicación de verificación.'; return; }
+    await cargarMe(); entrar($('#area').value);
+  } catch (x) { $('#lErr').textContent = x.message; } finally { b.disabled = false; }
+});
+$('#portada').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-area]');
+  if (a) { if (me) entrar(a.dataset.area); else { $('#area').value = a.dataset.area; $('#fLogin [name=usuario]').focus(); } return; }
+  if (e.target.closest('#pPlay')) { if (me) entrar(''); else $('#fLogin [name=usuario]').focus(); }
+  if (e.target.closest('#pEntrar')) entrar('');
+});
+
+async function cargarMe() {
+  me = await api('/api/me'); csrf = me.csrf; hospital = me.hospital || hospital;
+  document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; });
+  $('#quien').textContent = `${me.nombre} · ${ROLES[me.rol]}${me.especialidad && me.rol !== 'recepcion' ? ' · ' + me.especialidad : ''}`;
+}
+
+function entrar(area) {
+  $('#portada').hidden = true; $('#app').hidden = false;
+  if (me.cambiar_password) return cambiarPassword(true);
+  const admin = me.rol === 'admin';
+  $('#side').hidden = admin; $('#wrap').classList.toggle('solo', admin); $('#bAdmin').hidden = true;
+  $('#bNuevo').hidden = admin;
+  if (admin) return vistaAdmin();
+  $('#area').value = area ?? '';
+  if (!medicos.length) api('/api/medicos').then((m) => { medicos = m; }).catch(() => {});
+  cargarLista(true);
+}
+
+// ---------- encabezado ----------
+document.querySelectorAll('.top .home').forEach((el) => {
+  el.addEventListener('click', showPortada);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showPortada(); } });
+});
+$('#bPortada').addEventListener('click', showPortada);
+$('#bSalir').addEventListener('click', async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} me = null; cur = null; ch = null; showPortada(); });
+$('#bCuenta').addEventListener('click', () => miCuenta());
+
+// ---------- lista de pacientes ----------
+let tBusca;
+$('#q').addEventListener('input', () => { clearTimeout(tBusca); tBusca = setTimeout(() => cargarLista(), 250); });
+$('#area').addEventListener('change', () => cargarLista(true));
+$('#bNuevo').addEventListener('click', () => formPaciente());
+
+async function cargarLista(abrirPrimero) {
+  const qs = new URLSearchParams({ q: $('#q').value.trim() }); if ($('#area').value) qs.set('area', $('#area').value);
+  try { lista = await api('/api/pacientes?' + qs); } catch (x) { if (x.message !== 'sesion') toast(x.message, true); return; }
+  pintarLista();
+  if (abrirPrimero && (!cur || !lista.some((p) => p.id === cur))) { if (lista[0]) abrir(lista[0].id); else { cur = null; $('#view').innerHTML = '<div class="pane"><p class="empty">No hay pacientes en esta área.</p></div>'; } }
+}
+function pintarLista() {
+  $('#pl').innerHTML = lista.length ? lista.map((p, i) => {
+    const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
+    return `<li><button data-pid="${p.id}" aria-current="${p.id === cur}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>
+      <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${esc(p.expediente)} · ${e.v} ${e.u} · ${esc(p.especialidad || 'Sin especialidad')}</small>
+      <span><span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · ' + esc(p.cama) : ''}</span>${p.n_alergias ? ' <span class="tag u alg-dot">· Alergias</span>' : ''}</span></button></li>`;
+  }).join('') : '<li class="empty">Sin resultados.</li>';
+}
+$('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pid]'); if (b) { tab = 'res'; editNota = null; abrir(Number(b.dataset.pid)); } });
+
+// ---------- expediente ----------
+function tabsRol() {
+  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  if (me.rol === 'recepcion') return t.filter(([k]) => k === 'dat');
+  if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
+  return t;
+}
+async function abrir(id, mantenerTab) {
+  cur = id; pintarLista();
+  try { ch = await api('/api/pacientes/' + id); } catch (x) { if (x.message !== 'sesion') toast(x.message, true); return; }
+  const t = tabsRol(); if (!mantenerTab || !t.some(([k]) => k === tab)) tab = t[0][0];
+  render();
+}
+const recargar = () => abrir(cur, true);
+
+function render() {
+  const p = ch, e = edad(p.nacimiento);
+  const alg = !p.clinico ? '<div class="alg none">Información clínica restringida para tu perfil</div>'
+    : p.alergias.length ? `<div class="alg">⚠ Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
+    : '<div class="alg none">Sin alergias registradas</div>';
+  $('#view').innerHTML = `<section class="ph"><div class="big">${e.v}<small>${e.u}</small></div><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
+    <div class="meta"><span>Expediente <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
+    <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
+    <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}</section>
+    <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>${l}</button>`).join('')}</nav>
+    <section class="pane" id="pane">${(VISTAS[tab] || VISTAS.dat)(p)}</section>`;
+}
+$('#view').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
+
+const esMed = () => me.rol === 'medico', esClin = () => me.rol === 'medico' || me.rol === 'enfermeria';
+const ultimosSignos = (s) => s ? `<dl><dt>Fecha</dt><dd>${fecha(s.fecha)}</dd>${s.ta ? `<dt>TA</dt><dd>${esc(s.ta)} mmHg</dd>` : ''}${s.fc != null ? `<dt>FC</dt><dd>${s.fc} lpm</dd>` : ''}${s.fr != null ? `<dt>FR</dt><dd>${s.fr} rpm</dd>` : ''}${s.temp != null ? `<dt>Temp</dt><dd>${s.temp} °C</dd>` : ''}${s.sat != null ? `<dt>SatO₂</dt><dd>${s.sat} %</dd>` : ''}${s.glucosa != null ? `<dt>Glucosa</dt><dd>${s.glucosa} mg/dL</dd>` : ''}<dt>Registró</dt><dd>${esc(s.registro)}</dd></dl>` : '<p class="empty">Sin registros.</p>';
+
+function notaHtml(n, acciones = true) {
+  const draft = n.estado === 'borrador';
+  return `<article class="note${draft ? ' draft' : ''}"><header><b>${esc(n.tipo)}</b><span class="mut">${fecha(n.firmada || n.creada)}</span>
+    <span>${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}${n.cedula ? ' · Céd. ' + esc(n.cedula) : ''}</span>
+    ${draft ? '<span class="borr">Borrador sin firmar</span>' : '<span class="firma">✓ Firmada</span>'}</header>
+    ${n.subjetivo ? `<p><span class="k">Subjetivo / padecimiento</span>${esc(n.subjetivo)}</p>` : ''}
+    ${n.objetivo ? `<p><span class="k">Exploración física</span>${esc(n.objetivo)}</p>` : ''}
+    ${n.diagnostico ? `<p><span class="k">Diagnóstico</span>${esc(n.diagnostico)}</p>` : ''}
+    ${n.plan ? `<p><span class="k">Plan y tratamiento</span>${esc(n.plan)}</p>` : ''}
+    ${n.pronostico ? `<p><span class="k">Pronóstico</span>${esc(n.pronostico)}</p>` : ''}
+    ${(n.adendas || []).map((a) => `<div class="adenda"><span class="k">Adenda · ${fecha(a.fecha)} · ${esc(a.autor)}</span>${esc(a.texto)}</div>`).join('')}
+    ${!draft ? `<p class="sello">Sello ${esc(n.sello?.slice(0, 16))}…</p>` : ''}
+    ${acciones && esMed() ? `<div class="row">${draft ? `<button data-act="editNota" data-id="${n.id}">Editar</button><button class="btn" data-act="firmarNota" data-id="${n.id}">Firmar</button><button class="danger" data-act="borrarNota" data-id="${n.id}">Descartar</button>`
+      : `<button data-act="adenda" data-id="${n.id}">Agregar adenda</button><button data-act="verificar" data-id="${n.id}">Verificar integridad</button>`}</div>` : ''}
+    ${acciones && !draft && me.rol === 'enfermeria' ? `<div class="row"><button data-act="verificar" data-id="${n.id}">Verificar integridad</button></div>` : ''}</article>`;
+}
+
+const VISTAS = {
+  res: (p) => {
+    const ult = p.notas.find((n) => n.estado === 'firmada');
+    return `<div class="grid2">
+      <div class="card"><h3>Alergias ${esClin() ? '<button class="link" data-act="addAlergia">+ Agregar</button>' : ''}</h3>
+        ${p.alergias.length ? `<table><tbody>${p.alergias.map((a) => `<tr><td><b>${esc(a.sustancia)}</b><br><span class="mut">${esc(a.reaccion || '')}</span></td><td class="mut">${esc(a.registro)}</td><td>${esMed() ? `<button class="link" data-act="delAlergia" data-id="${a.id}">Descartar</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Sin alergias registradas. Confírmalo con el paciente.</p>'}</div>
+      <div class="card"><h3>Diagnósticos ${esMed() ? '<button class="link" data-act="addDx">+ Agregar</button>' : ''}</h3>
+        ${p.diagnosticos.length ? `<table><tbody>${p.diagnosticos.map((d) => `<tr><td class="n"><b>${esc(d.cie10)}</b></td><td>${esc(d.descripcion)}${d.activo ? '' : ' <span class="tag ok">Resuelto</span>'}</td><td>${esMed() && d.activo ? `<button class="link" data-act="resDx" data-id="${d.id}">Resolver</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Sin diagnósticos.</p>'}</div>
+      </div>
+      <div class="grid2"><div class="card"><h3>Últimos signos vitales</h3>${ultimosSignos(p.signos[0])}</div>
+      <div class="card"><h3>Estudios pendientes</h3>${p.estudios.filter((x) => x.estado === 'Pendiente').map((x) => `<p>${esc(x.nombre)} <span class="tag">${esc(x.tipo)}</span></p>`).join('') || '<p class="empty">Ninguno.</p>'}</div></div>
+      <div class="card"><h3>Última nota firmada</h3>${ult ? notaHtml(ult, false) : '<p class="empty">Sin notas firmadas.</p>'}</div>`;
+  },
+  hc: (p) => {
+    const h = p.historia, campos = [['padecimiento', 'Padecimiento actual'], ['heredofamiliares', 'Antecedentes heredofamiliares'], ['patologicos', 'Antecedentes personales patológicos'], ['no_patologicos', 'Antecedentes personales no patológicos'], ['gineco', 'Antecedentes gineco-obstétricos']];
+    if (!esMed()) return `<div class="card"><h3>Historia clínica</h3><dl>${campos.map(([k, l]) => `<dt>${l}</dt><dd>${esc(h[k] || '—')}</dd>`).join('')}</dl></div>`;
+    return `<form class="card" data-form="historia"><h3>Historia clínica</h3><div class="grid2">${campos.map(([k, l]) => `<label>${l}<textarea name="${k}">${esc(h[k] || '')}</textarea></label>`).join('')}</div>
+      <div class="row"><button class="btn">Guardar historia clínica</button><span class="mut">Cada cambio queda en la bitácora.</span></div></form>`;
+  },
+  not: (p) => {
+    const n = editNota ? p.notas.find((x) => x.id === editNota) : null;
+    const form = esMed() ? `<form class="card" data-form="nota"><h3>${n ? 'Editar borrador' : 'Nueva nota'}</h3>
+      <label>Tipo de nota<select name="tipo">${opts(TIPOS_NOTA, n?.tipo)}</select></label>
+      <div class="grid2"><label>Subjetivo / padecimiento<textarea name="subjetivo">${esc(n?.subjetivo || '')}</textarea></label>
+      <label>Exploración física y signos<textarea name="objetivo">${esc(n?.objetivo || '')}</textarea></label></div>
+      <label>Diagnóstico (CIE-10)<input name="diagnostico" value="${esc(n?.diagnostico || '')}" placeholder="Ej. J18.9 Neumonía adquirida en la comunidad"></label>
+      <div class="grid2"><label>Plan y tratamiento<textarea name="plan">${esc(n?.plan || '')}</textarea></label>
+      <label>Pronóstico<textarea name="pronostico">${esc(n?.pronostico || '')}</textarea></label></div>
+      <div class="row"><button class="btn" name="accion" value="firmar">Firmar nota</button><button name="accion" value="borrador">Guardar borrador</button>${n ? '<button type="button" data-act="cancelEdit">Cancelar edición</button>' : ''}
+      <span class="mut">Una nota firmada no se puede cambiar. Solo admite adendas.</span></div></form>`
+      : '<p class="mut">Enfermería puede leer las notas médicas. Registra signos vitales y estudios en sus pestañas.</p>';
+    return form + `<div>${p.notas.map((x) => notaHtml(x)).join('') || '<p class="empty">Sin notas todavía.</p>'}</div>`;
+  },
+  sv: (p) => `${esClin() ? `<form class="card" data-form="signos"><h3>Registrar toma</h3><div class="fgrid">
+      <label>TA (mmHg)<input name="ta" placeholder="120/80" pattern="\\d{2,3}/\\d{2,3}"></label><label>FC (lpm)<input name="fc" inputmode="numeric"></label>
+      <label>FR (rpm)<input name="fr" inputmode="numeric"></label><label>Temp (°C)<input name="temp" inputmode="decimal"></label>
+      <label>SatO₂ (%)<input name="sat" inputmode="numeric"></label><label>Glucosa (mg/dL)<input name="glucosa" inputmode="numeric"></label>
+      <label>Peso (kg)<input name="peso" inputmode="decimal"></label><label>Talla (cm)<input name="talla" inputmode="decimal"></label>
+      <label>Dolor (0–10)<input name="dolor" inputmode="numeric"></label></div>
+      <label>Observaciones<input name="observaciones"></label><div class="row"><button class="btn">Guardar toma</button><span class="mut">Los registros no se pueden editar ni borrar.</span></div></form>` : ''}
+    <div class="card"><h3>Historial</h3><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>TA</th><th>FC</th><th>FR</th><th>Temp</th><th>SatO₂</th><th>Glucosa</th><th>Peso</th><th>Dolor</th><th>Registró</th></tr></thead>
+      <tbody>${p.signos.map((s) => `<tr><td class="n">${fecha(s.fecha)}</td><td class="n">${esc(s.ta || '—')}</td><td class="n">${s.fc ?? '—'}</td><td class="n">${s.fr ?? '—'}</td><td class="n">${s.temp ?? '—'}</td><td class="n">${s.sat ?? '—'}</td><td class="n">${s.glucosa ?? '—'}</td><td class="n">${s.peso ?? '—'}</td><td class="n">${s.dolor ?? '—'}</td><td>${esc(s.registro)}${s.observaciones ? '<br><span class="mut">' + esc(s.observaciones) + '</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">Sin registros.</td></tr>'}</tbody></table></div></div>`,
+  est: (p) => `${esClin() ? `<form class="card" data-form="estudio"><h3>Registrar estudio</h3><div class="fgrid">
+      <label>Tipo<select name="tipo">${opts(['Laboratorio', 'Imagen', 'Otro'])}</select></label><label>Nombre del estudio<input name="nombre" required></label>
+      <label>Estado<select name="estado">${opts(['Pendiente', 'Normal', 'Alterado', 'Revisado'])}</select></label></div>
+      <label>Resultado<textarea name="resultado"></textarea></label>
+      <label>Archivo (PDF o imagen, máx. 15 MB)<input type="file" name="archivo" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+      <div class="row"><button class="btn">Guardar estudio</button></div></form>` : ''}
+    <div class="card"><h3>Estudios</h3><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Estudio</th><th>Resultado</th><th>Estado</th><th>Archivo</th></tr></thead>
+      <tbody>${p.estudios.map((x) => `<tr><td class="n">${fecha(x.fecha)}</td><td><b>${esc(x.nombre)}</b><br><span class="mut">${esc(x.tipo)} · ${esc(x.registro)}</span></td><td>${esc(x.resultado || '—')}</td>
+        <td><span class="tag ${x.estado === 'Alterado' ? 'u' : x.estado === 'Normal' ? 'ok' : ''}">${esc(x.estado)}</span></td>
+        <td>${x.tiene_archivo ? `<a href="/api/estudios/${x.id}/archivo" target="_blank" rel="noopener">Ver archivo</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Sin estudios.</td></tr>'}</tbody></table></div></div>`,
+  rx: (p) => `${esMed() ? `<form class="card" data-form="receta"><h3>Nueva receta</h3>
+      ${p.alergias.length ? `<div class="alg">⚠ Revisa alergias: ${p.alergias.map((a) => esc(a.sustancia)).join(', ')}</div>` : ''}
+      <div id="rxItems">${rxFila()}</div><button type="button" class="link" data-act="rxMas">+ Agregar medicamento</button>
+      <label>Diagnóstico<input name="diagnostico" value="${esc(p.diagnosticos.filter((d) => d.activo).map((d) => d.cie10 + ' ' + d.descripcion).join('; '))}"></label>
+      <label>Indicaciones generales<textarea name="indicaciones"></textarea></label>
+      <div class="row"><button class="btn">Firmar y emitir</button><span class="mut">La receta emitida no se puede modificar.</span></div></form>` : ''}
+    <div class="card"><h3>Recetas emitidas</h3>${p.recetas.map((r) => `<div class="note"><header><b>Receta #${r.id}</b><span class="mut">${fecha(r.fecha)}</span><span>${esc(r.medico)}${r.cedula ? ' · Céd. ' + esc(r.cedula) : ''}</span></header>
+      <ol>${r.items.map((i) => `<li><b>${esc(i.medicamento)}</b>: ${esc(i.dosis)}${i.duracion ? '. Duración: ' + esc(i.duracion) : ''}</li>`).join('')}</ol>
+      ${r.indicaciones ? `<p><span class="k">Indicaciones</span>${esc(r.indicaciones)}</p>` : ''}<div class="row"><button data-act="imprimir" data-id="${r.id}">Imprimir</button></div></div>`).join('') || '<p class="empty">Sin recetas.</p>'}</div>`,
+  dat: (p) => `<form class="card" data-form="paciente"><h3>Datos del paciente</h3>${camposPaciente(p)}<div class="row"><button class="btn">Guardar cambios</button></div></form>`,
+  bit: () => '<div class="card"><h3>Bitácora del expediente</h3><div id="bitTabla" class="empty">Cargando…</div></div>',
+};
+const rxFila = () => `<div class="rxitem"><label>Medicamento<input name="medicamento" placeholder="Paracetamol 500 mg"></label><label>Dosis y vía<input name="dosis" placeholder="1 tableta VO cada 8 horas"></label><label>Duración<input name="duracion" placeholder="5 días"></label><button type="button" class="link" data-act="rxMenos">Quitar</button></div>`;
+
+function camposPaciente(p = {}) {
+  return `<div class="fgrid"><label>Nombre(s)<input name="nombre" required value="${esc(p.nombre || '')}"></label><label>Apellidos<input name="apellidos" required value="${esc(p.apellidos || '')}"></label>
+    <label>Fecha de nacimiento<input type="date" name="nacimiento" required value="${esc(p.nacimiento || '')}"></label><label>Sexo<select name="sexo" required>${opts([['', '—'], ['F', 'Femenino'], ['M', 'Masculino'], ['X', 'Otro']], p.sexo)}</select></label>
+    <label>CURP<input name="curp" maxlength="18" value="${esc(p.curp || '')}"></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
+    <label>Teléfono<input name="telefono" value="${esc(p.telefono || '')}"></label><label>Contacto de emergencia<input name="contacto_emergencia" value="${esc(p.contacto_emergencia || '')}"></label>
+    <label>Área<select name="area">${opts(AREAS, p.area || 'Consulta externa')}</select></label><label>Cama<input name="cama" value="${esc(p.cama || '')}"></label>
+    <label>Especialidad<select name="especialidad">${opts(['', ...ESPECIALIDADES], p.especialidad)}</select></label>
+    <label>Médico tratante<select name="tratante_id">${opts([['', 'Sin asignar'], ...medicos.map((m) => [m.id, `${m.nombre} · ${m.especialidad || ''}`])], p.tratante_id)}</select></label></div>
+    <label>Domicilio<input name="direccion" value="${esc(p.direccion || '')}"></label>
+    <label class="chk"><input type="checkbox" name="consentimiento_privacidad" ${p.consentimiento_privacidad ? 'checked' : ''}> El paciente o su representante recibió y aceptó el aviso de privacidad</label>`;
+}
+const datosForm = (f) => { const o = Object.fromEntries(f); o.consentimiento_privacidad = f.has('consentimiento_privacidad'); return o; };
+
+async function formPaciente() {
+  if (!medicos.length) medicos = await api('/api/medicos').catch(() => []);
+  openDlg(`<h3>Nuevo paciente</h3>${camposPaciente({ area: $('#area').value || 'Consulta externa' })}`, async (f) => {
+    const r = await api('/api/pacientes', { method: 'POST', body: datosForm(f) });
+    toast(`Expediente ${r.expediente} creado`); $('#q').value = ''; await cargarLista(); tab = 'res'; abrir(r.id);
+  }, { ok: 'Crear expediente' });
+}
+
+// ---------- acciones dentro del expediente ----------
+$('#view').addEventListener('submit', async (e) => {
+  const f = e.target.closest('[data-form]'); if (!f) return;
+  e.preventDefault();
+  const fd = new FormData(f), tipo = f.dataset.form, id = cur, b = e.submitter;
+  if (b) b.disabled = true;
+  try {
+    if (tipo === 'historia') { await api(`/api/pacientes/${id}/historia`, { method: 'PUT', body: Object.fromEntries(fd) }); toast('Historia clínica guardada'); }
+    if (tipo === 'paciente') { await api(`/api/pacientes/${id}`, { method: 'PUT', body: datosForm(fd) }); toast('Datos actualizados'); cargarLista(); }
+    if (tipo === 'signos') { await api(`/api/pacientes/${id}/signos`, { method: 'POST', body: Object.fromEntries(fd) }); toast('Signos vitales guardados'); }
+    if (tipo === 'estudio') {
+      const file = fd.get('archivo'); if (file && !file.size) fd.delete('archivo');
+      await api(`/api/pacientes/${id}/estudios`, { method: 'POST', form: fd }); toast('Estudio guardado');
+    }
+    if (tipo === 'nota') {
+      const datos = Object.fromEntries(fd), firmar = b?.value === 'firmar';
+      if (firmar && (!datos.diagnostico || !datos.plan)) throw new Error('Para firmar, escribe al menos diagnóstico y plan');
+      if (editNota) {
+        await api(`/api/notas/${editNota}`, { method: 'PUT', body: datos });
+        if (firmar) { const pw = await pedirPassword('Firmar nota'); if (!pw) return; await api(`/api/notas/${editNota}/firmar`, { method: 'POST', body: { password: pw.password } }); }
+      } else if (firmar) {
+        const pw = await pedirPassword('Firmar nota'); if (!pw) return;
+        await api(`/api/pacientes/${id}/notas`, { method: 'POST', body: { ...datos, firmar: true, password: pw.password } });
+      } else await api(`/api/pacientes/${id}/notas`, { method: 'POST', body: datos });
+      editNota = null; toast(firmar ? 'Nota firmada' : 'Borrador guardado');
+    }
+    if (tipo === 'receta') {
+      const items = [...f.querySelectorAll('.rxitem')].map((r) => ({ medicamento: r.querySelector('[name=medicamento]').value, dosis: r.querySelector('[name=dosis]').value, duracion: r.querySelector('[name=duracion]').value })).filter((i) => i.medicamento.trim());
+      if (!items.length || items.some((i) => !i.dosis.trim())) throw new Error('Cada medicamento necesita su dosis');
+      const pw = await pedirPassword('Firmar y emitir receta'); if (!pw) return;
+      await api(`/api/pacientes/${id}/recetas`, { method: 'POST', body: { items, diagnostico: fd.get('diagnostico'), indicaciones: fd.get('indicaciones'), password: pw.password } });
+      toast('Receta emitida');
+    }
+    recargar();
+  } catch (x) { if (x.message !== 'sesion') toast(x.message, true); } finally { if (b) b.disabled = false; }
+});
+
+$('#view').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act, id = Number(b.dataset.id);
+  try {
+    if (a === 'rxMas') return $('#rxItems').insertAdjacentHTML('beforeend', rxFila());
+    if (a === 'rxMenos') { if ($('#rxItems').children.length > 1) b.closest('.rxitem').remove(); return; }
+    if (a === 'cancelEdit') { editNota = null; return render(); }
+    if (a === 'editNota') { editNota = id; render(); $('[data-form=nota]').scrollIntoView({ behavior: 'smooth' }); return; }
+    if (a === 'firmarNota') { const pw = await pedirPassword('Firmar nota'); if (!pw) return; await api(`/api/notas/${id}/firmar`, { method: 'POST', body: { password: pw.password } }); toast('Nota firmada'); }
+    if (a === 'borrarNota') { if (!(await confirmar('Descartar borrador', 'El borrador se eliminará. Las notas firmadas nunca se borran.', 'Descartar'))) return; await api(`/api/notas/${id}`, { method: 'DELETE' }); toast('Borrador descartado'); }
+    if (a === 'adenda') {
+      const pw = await pedirPassword('Agregar adenda', '<label>Texto de la adenda<textarea name="texto" required></textarea></label>'); if (!pw) return;
+      await api(`/api/notas/${id}/adendas`, { method: 'POST', body: { texto: pw.datos.get('texto'), password: pw.password } }); toast('Adenda agregada');
+    }
+    if (a === 'verificar') { const r = await api(`/api/notas/${id}/verificar`); toast(r.integra ? 'Íntegra: la nota no ha cambiado desde su firma' : 'ALERTA: la nota no coincide con su sello', !r.integra); return; }
+    if (a === 'addAlergia') return openDlg('<h3>Registrar alergia</h3><label>Sustancia o medicamento<input name="sustancia" required></label><label>Reacción<input name="reaccion"></label>',
+      async (f) => { await api(`/api/pacientes/${cur}/alergias`, { method: 'POST', body: Object.fromEntries(f) }); toast('Alergia registrada'); recargar(); });
+    if (a === 'delAlergia') return openDlg('<h3>Descartar alergia</h3><p>La alergia dejará de mostrarse. El registro queda en la bitácora.</p><label>Motivo<input name="motivo" required></label>',
+      async (f) => { await api(`/api/alergias/${id}/descartar`, { method: 'POST', body: Object.fromEntries(f) }); toast('Alergia descartada'); recargar(); }, { ok: 'Descartar', danger: true });
+    if (a === 'addDx') return openDlg('<h3>Agregar diagnóstico</h3><label>Código CIE-10<input name="cie10" required maxlength="10" placeholder="J18.9"></label><label>Descripción<input name="descripcion" required></label>',
+      async (f) => { await api(`/api/pacientes/${cur}/diagnosticos`, { method: 'POST', body: Object.fromEntries(f) }); toast('Diagnóstico agregado'); recargar(); });
+    if (a === 'resDx') { await api(`/api/diagnosticos/${id}/resolver`, { method: 'POST' }); toast('Diagnóstico resuelto'); }
+    if (a === 'imprimir') return imprimir(ch.recetas.find((r) => r.id === id));
+    recargar();
+  } catch (x) { if (x.message !== 'sesion') toast(x.message, true); }
+});
+
+// La bitácora se carga al abrir su pestaña.
+new MutationObserver(async () => {
+  const t = $('#bitTabla'); if (!t || t.dataset.ok) return; t.dataset.ok = 1;
+  try {
+    const r = await api(`/api/pacientes/${cur}/bitacora`);
+    t.className = 'scroll';
+    t.innerHTML = `<table class="stack"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>${r.map((x) => `<tr><td class="n">${fecha(x.fecha)}</td><td>${esc(x.usuario)}</td><td>${esc(x.accion)}</td><td class="mut">${esc(x.detalle || '')}</td></tr>`).join('')}</tbody></table>`;
+  } catch (x) { t.textContent = x.message; }
+}).observe($('#view'), { childList: true, subtree: true });
+
+function imprimir(r) {
+  const p = ch;
+  $('#print').innerHTML = `<div class="rh"><div><b>${esc(hospital)}</b><br>Receta médica #${r.id}</div><img src="/img/logo.png" alt=""></div>
+    <p><b>Médico:</b> ${esc(r.medico)} · ${esc(r.especialidad || '')} · Cédula profesional ${esc(r.cedula || '—')}</p>
+    <p><b>Paciente:</b> ${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u} · Expediente ${esc(p.expediente)}<br>
+    <b>Fecha:</b> ${fecha(r.fecha)}<br><b>Alergias:</b> ${p.alergias.map((a) => esc(a.sustancia)).join(', ') || 'Negadas'}<br><b>Diagnóstico:</b> ${esc(r.diagnostico || '—')}</p>
+    <ol>${r.items.map((i) => `<li><b>${esc(i.medicamento)}</b>: ${esc(i.dosis)}${i.duracion ? '. Duración: ' + esc(i.duracion) : ''}</li>`).join('')}</ol>
+    ${r.indicaciones ? `<p><b>Indicaciones:</b> ${esc(r.indicaciones)}</p>` : ''}<div class="firma-linea">${esc(r.medico)}</div><p class="sello">Sello digital ${esc(r.sello)}</p>`;
+  window.print();
+}
+
+// ---------- mi cuenta ----------
+function cambiarPassword(forzado) {
+  openDlg(`<h3>${forzado ? 'Crea tu contraseña' : 'Cambiar contraseña'}</h3>${forzado ? '<p>Por seguridad, cambia la contraseña temporal antes de continuar.</p>' : ''}
+    <label>Contraseña actual<input type="password" name="actual" autocomplete="current-password" required></label>
+    <label>Contraseña nueva (mínimo 10 caracteres)<input type="password" name="nueva" autocomplete="new-password" minlength="10" required></label>
+    <label>Repite la contraseña nueva<input type="password" name="nueva2" autocomplete="new-password" minlength="10" required></label>`,
+  async (f) => {
+    if (f.get('nueva') !== f.get('nueva2')) throw new Error('Las contraseñas nuevas no coinciden');
+    await api('/api/me/password', { method: 'POST', body: { actual: f.get('actual'), nueva: f.get('nueva') } });
+    toast('Contraseña actualizada'); await cargarMe(); if (forzado) setTimeout(() => entrar(''), 0);
+  }, { forced: forzado, ok: 'Guardar contraseña' });
+}
+function miCuenta() {
+  openDlg(`<h3>Mi cuenta</h3><dl><dt>Usuario</dt><dd>${esc(me.usuario)}</dd><dt>Nombre</dt><dd>${esc(me.nombre)}</dd><dt>Perfil</dt><dd>${ROLES[me.rol]}</dd>${me.cedula ? `<dt>Cédula</dt><dd>${esc(me.cedula)}</dd>` : ''}
+    <dt>Verificación en dos pasos</dt><dd>${me.totp_activo ? 'Activa' : 'Inactiva'}</dd></dl>
+    <div class="row"><button type="button" data-cta="pass">Cambiar contraseña</button><button type="button" data-cta="${me.totp_activo ? 'totpOff' : 'totpOn'}">${me.totp_activo ? 'Desactivar' : 'Activar'} verificación en dos pasos</button></div>`, null, { cancel: 'Cerrar' });
+}
+dlgForm.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-cta]')?.dataset.cta; if (!c) return;
+  try {
+    if (c === 'pass') return cambiarPassword(false);
+    if (c === 'totpOn') {
+      const r = await api('/api/me/totp/preparar', { method: 'POST' });
+      openDlg(`<h3>Verificación en dos pasos</h3><p>Escanea el código con Google Authenticator, Microsoft Authenticator o similar. Luego escribe el código de 6 dígitos.</p>
+        <img class="qr" src="${esc(r.qr)}" alt="Código QR"><p class="sello">Clave manual: ${esc(r.secreto)}</p><label>Código<input name="codigo" inputmode="numeric" maxlength="6" required></label>`,
+      async (f) => { await api('/api/me/totp/activar', { method: 'POST', body: { codigo: f.get('codigo') } }); await cargarMe(); toast('Verificación en dos pasos activada'); }, { ok: 'Activar' });
+    }
+    if (c === 'totpOff') {
+      const pw = await pedirPassword('Desactivar verificación en dos pasos'); if (!pw) return;
+      await api('/api/me/totp/desactivar', { method: 'POST', body: { password: pw.password } }); await cargarMe(); toast('Verificación en dos pasos desactivada');
+    }
+  } catch (x) { if (x.message !== 'sesion') toast(x.message, true); }
+});
+
+// ---------- administración ----------
+async function vistaAdmin() {
+  $('#view').innerHTML = '<div class="admin"><p class="empty">Cargando…</p></div>';
+  try {
+    const [us, bit] = await Promise.all([api('/api/usuarios'), api('/api/bitacora')]);
+    $('#view').innerHTML = `<div class="admin">
+      <div class="card"><h3>Usuarios <button class="btn" data-adm="nuevo">+ Nuevo usuario</button></h3><div class="scroll"><table class="stack"><thead><tr><th>Usuario</th><th>Nombre</th><th>Perfil</th><th>Especialidad</th><th>Estado</th><th>2 pasos</th><th></th></tr></thead>
+      <tbody>${us.map((u) => `<tr><td class="n">${esc(u.usuario)}</td><td>${esc(u.nombre)}</td><td>${ROLES[u.rol]}</td><td>${esc(u.especialidad || '—')}</td>
+        <td><span class="tag ${u.activo && !u.bloqueado ? 'ok' : 'u'}">${u.activo ? (u.bloqueado ? 'Bloqueado' : 'Activo') : 'Inactivo'}</span>${u.cambiar_password ? '<br><span class="tag">Contraseña temporal</span>' : ''}</td>
+        <td>${u.totp_activo ? 'Sí' : 'No'}</td><td><button class="link" data-adm="edit" data-id="${u.id}">Editar</button></td></tr>`).join('')}</tbody></table></div></div>
+      <div class="card"><h3>Bitácora general <span class="${bit.verificacion.integra ? 'ok-chain' : 'bad-chain'}">${bit.verificacion.integra ? `✓ Cadena íntegra (${bit.verificacion.registros} registros)` : `⚠ Cadena alterada en el registro ${bit.verificacion.fallo_en}`}</span></h3>
+      <div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Usuario</th><th>IP</th><th>Expediente</th><th>Acción</th><th>Detalle</th></tr></thead>
+      <tbody>${bit.registros.map((x) => `<tr><td class="n">${fecha(x.fecha)}</td><td>${esc(x.usuario || '')}</td><td class="n mut">${esc(x.ip || '')}</td><td class="n">${esc(x.expediente || '')}</td><td>${esc(x.accion)}</td><td class="mut">${esc(x.detalle || '')}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+    $('#view').onclick = (e) => {
+      const b = e.target.closest('[data-adm]'); if (!b) return;
+      const u = us.find((x) => x.id === Number(b.dataset.id));
+      formUsuario(b.dataset.adm === 'edit' ? u : null);
+    };
+  } catch (x) { if (x.message !== 'sesion') $('#view').innerHTML = `<div class="admin"><p class="lerr">${esc(x.message)}</p></div>`; }
+}
+function formUsuario(u) {
+  openDlg(`<h3>${u ? 'Editar usuario' : 'Nuevo usuario'}</h3>
+    ${u ? `<p class="mut">Usuario: <b>${esc(u.usuario)}</b></p>` : '<label>Usuario (para iniciar sesión)<input name="usuario" required pattern="[a-z0-9._\\-]{3,40}" autocapitalize="none"></label>'}
+    <label>Nombre completo<input name="nombre" required value="${esc(u?.nombre || '')}"></label>
+    <div class="fgrid"><label>Perfil<select name="rol">${opts(Object.entries(ROLES), u?.rol || 'medico')}</select></label>
+    <label>Especialidad<select name="especialidad">${opts(['', ...ESPECIALIDADES, 'Enfermería', 'Recepción'], u?.especialidad)}</select></label>
+    <label>Cédula profesional<input name="cedula" value="${esc(u?.cedula || '')}"></label></div>
+    <label>${u ? 'Nueva contraseña temporal (opcional)' : 'Contraseña temporal'}<input name="password" type="text" minlength="10" ${u ? '' : 'required'} autocomplete="off"></label>
+    <p class="mut">La persona deberá cambiarla al entrar.${u ? ' Restablecerla también cierra sus sesiones y desactiva su verificación en dos pasos.' : ''}</p>
+    ${u ? `<label class="chk"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''}> Cuenta activa</label>${u.bloqueado ? '<label class="chk"><input type="checkbox" name="desbloquear"> Desbloquear cuenta</label>' : ''}` : ''}`,
+  async (f) => {
+    const o = Object.fromEntries(f);
+    if (u) { o.activo = f.has('activo'); o.desbloquear = f.has('desbloquear'); if (!o.password) delete o.password; await api(`/api/usuarios/${u.id}`, { method: 'PUT', body: o }); }
+    else await api('/api/usuarios', { method: 'POST', body: o });
+    toast('Usuario guardado'); vistaAdmin();
+  });
+}
+
+// ---------- arranque ----------
+(async () => {
+  try { const c = await fetch('/api/config').then((r) => r.json()); hospital = c.hospital; document.querySelectorAll('.hosp-nombre').forEach((n) => { n.textContent = hospital; }); } catch {}
+  try { await cargarMe(); entrar(''); } catch { me = null; showPortada(); }
+})();
+})();

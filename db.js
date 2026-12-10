@@ -1,0 +1,205 @@
+// Base de datos SQLite: esquema, reglas de inmutabilidad y bitácora encadenada.
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const Database = require('better-sqlite3');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(path.join(DATA_DIR, 'archivos'), { recursive: true });
+
+const db = new Database(path.join(DATA_DIR, 'expediente.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY,
+  usuario TEXT UNIQUE NOT NULL,
+  nombre TEXT NOT NULL,
+  rol TEXT NOT NULL CHECK (rol IN ('admin','medico','enfermeria','recepcion')),
+  especialidad TEXT,
+  cedula TEXT,
+  hash TEXT NOT NULL,
+  activo INTEGER NOT NULL DEFAULT 1,
+  cambiar_password INTEGER NOT NULL DEFAULT 1,
+  totp_secreto TEXT,
+  totp_activo INTEGER NOT NULL DEFAULT 0,
+  intentos INTEGER NOT NULL DEFAULT 0,
+  bloqueado_hasta INTEGER,
+  creado TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pacientes (
+  id INTEGER PRIMARY KEY,
+  expediente TEXT UNIQUE NOT NULL,
+  nombre TEXT NOT NULL,
+  apellidos TEXT NOT NULL,
+  nacimiento TEXT NOT NULL,
+  sexo TEXT NOT NULL CHECK (sexo IN ('F','M','X')),
+  curp TEXT,
+  telefono TEXT,
+  direccion TEXT,
+  contacto_emergencia TEXT,
+  sangre TEXT,
+  area TEXT NOT NULL DEFAULT 'Consulta externa',
+  cama TEXT,
+  especialidad TEXT,
+  tratante_id INTEGER REFERENCES usuarios(id),
+  consentimiento_privacidad INTEGER NOT NULL DEFAULT 0,
+  hc_heredofamiliares TEXT, hc_patologicos TEXT, hc_no_patologicos TEXT, hc_gineco TEXT, hc_padecimiento TEXT,
+  creado TEXT NOT NULL DEFAULT (datetime('now')),
+  actualizado TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS alergias (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  sustancia TEXT NOT NULL,
+  reaccion TEXT,
+  activa INTEGER NOT NULL DEFAULT 1,
+  registro_id INTEGER NOT NULL REFERENCES usuarios(id),
+  fecha TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS diagnosticos (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  cie10 TEXT NOT NULL,
+  descripcion TEXT NOT NULL,
+  activo INTEGER NOT NULL DEFAULT 1,
+  registro_id INTEGER NOT NULL REFERENCES usuarios(id),
+  fecha TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notas (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  tipo TEXT NOT NULL,
+  autor_id INTEGER NOT NULL REFERENCES usuarios(id),
+  especialidad TEXT,
+  subjetivo TEXT, objetivo TEXT, diagnostico TEXT, plan TEXT, pronostico TEXT,
+  estado TEXT NOT NULL DEFAULT 'borrador' CHECK (estado IN ('borrador','firmada')),
+  creada TEXT NOT NULL DEFAULT (datetime('now')),
+  firmada TEXT,
+  sello TEXT
+);
+
+CREATE TABLE IF NOT EXISTS adendas (
+  id INTEGER PRIMARY KEY,
+  nota_id INTEGER NOT NULL REFERENCES notas(id),
+  autor_id INTEGER NOT NULL REFERENCES usuarios(id),
+  texto TEXT NOT NULL,
+  fecha TEXT NOT NULL DEFAULT (datetime('now')),
+  sello TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS signos (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  registro_id INTEGER NOT NULL REFERENCES usuarios(id),
+  fecha TEXT NOT NULL DEFAULT (datetime('now')),
+  ta TEXT, fc INTEGER, fr INTEGER, temp REAL, sat INTEGER, glucosa INTEGER, peso REAL, talla REAL, dolor INTEGER,
+  observaciones TEXT
+);
+
+CREATE TABLE IF NOT EXISTS estudios (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  registro_id INTEGER NOT NULL REFERENCES usuarios(id),
+  tipo TEXT NOT NULL CHECK (tipo IN ('Laboratorio','Imagen','Otro')),
+  nombre TEXT NOT NULL,
+  resultado TEXT,
+  estado TEXT NOT NULL DEFAULT 'Pendiente',
+  archivo TEXT, archivo_nombre TEXT, archivo_mime TEXT,
+  fecha TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS recetas (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  medico_id INTEGER NOT NULL REFERENCES usuarios(id),
+  diagnostico TEXT,
+  indicaciones TEXT,
+  fecha TEXT NOT NULL DEFAULT (datetime('now')),
+  sello TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS receta_items (
+  id INTEGER PRIMARY KEY,
+  receta_id INTEGER NOT NULL REFERENCES recetas(id),
+  medicamento TEXT NOT NULL,
+  dosis TEXT NOT NULL,
+  duracion TEXT
+);
+
+CREATE TABLE IF NOT EXISTS bitacora (
+  id INTEGER PRIMARY KEY,
+  fecha TEXT NOT NULL DEFAULT (datetime('now')),
+  usuario_id INTEGER,
+  usuario TEXT,
+  ip TEXT,
+  paciente_id INTEGER,
+  accion TEXT NOT NULL,
+  detalle TEXT,
+  hash_previo TEXT NOT NULL,
+  hash TEXT NOT NULL
+);
+
+-- Una nota firmada no se modifica ni se borra: solo admite adendas.
+CREATE TRIGGER IF NOT EXISTS nota_firmada_sin_cambios BEFORE UPDATE ON notas
+WHEN OLD.estado = 'firmada' BEGIN SELECT RAISE(ABORT, 'La nota está firmada y no se puede modificar'); END;
+CREATE TRIGGER IF NOT EXISTS nota_firmada_sin_borrar BEFORE DELETE ON notas
+WHEN OLD.estado = 'firmada' BEGIN SELECT RAISE(ABORT, 'La nota está firmada y no se puede borrar'); END;
+
+-- Registros clínicos que nunca se alteran ni se borran.
+CREATE TRIGGER IF NOT EXISTS adenda_fija BEFORE UPDATE ON adendas BEGIN SELECT RAISE(ABORT, 'Adenda inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS adenda_sin_borrar BEFORE DELETE ON adendas BEGIN SELECT RAISE(ABORT, 'Adenda inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS receta_fija BEFORE UPDATE ON recetas BEGIN SELECT RAISE(ABORT, 'Receta inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS receta_sin_borrar BEFORE DELETE ON recetas BEGIN SELECT RAISE(ABORT, 'Receta inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS receta_item_fijo BEFORE UPDATE ON receta_items BEGIN SELECT RAISE(ABORT, 'Receta inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS receta_item_sin_borrar BEFORE DELETE ON receta_items BEGIN SELECT RAISE(ABORT, 'Receta inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS signos_fijos BEFORE UPDATE ON signos BEGIN SELECT RAISE(ABORT, 'Registro de signos inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS signos_sin_borrar BEFORE DELETE ON signos BEGIN SELECT RAISE(ABORT, 'Registro de signos inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS bitacora_fija BEFORE UPDATE ON bitacora BEGIN SELECT RAISE(ABORT, 'La bitácora no se puede modificar'); END;
+CREATE TRIGGER IF NOT EXISTS bitacora_sin_borrar BEFORE DELETE ON bitacora BEGIN SELECT RAISE(ABORT, 'La bitácora no se puede borrar'); END;
+CREATE TRIGGER IF NOT EXISTS paciente_sin_borrar BEFORE DELETE ON pacientes BEGIN SELECT RAISE(ABORT, 'Los expedientes no se borran'); END;
+
+CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
+CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
+CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);
+`);
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// Bitácora encadenada: cada registro guarda el hash del anterior, así cualquier alteración rompe la cadena.
+const ultimoHash = db.prepare('SELECT hash FROM bitacora ORDER BY id DESC LIMIT 1');
+const insertaBit = db.prepare(`INSERT INTO bitacora (fecha, usuario_id, usuario, ip, paciente_id, accion, detalle, hash_previo, hash)
+  VALUES (@fecha, @usuario_id, @usuario, @ip, @paciente_id, @accion, @detalle, @hash_previo, @hash)`);
+const registrar = db.transaction((r) => {
+  const prev = ultimoHash.get()?.hash || 'GENESIS';
+  const fila = {
+    fecha: new Date().toISOString(),
+    usuario_id: r.usuario_id ?? null,
+    usuario: r.usuario ?? null,
+    ip: r.ip ?? null,
+    paciente_id: r.paciente_id ?? null,
+    accion: r.accion,
+    detalle: r.detalle ?? null,
+    hash_previo: prev,
+  };
+  fila.hash = sha([prev, fila.fecha, fila.usuario_id, fila.usuario, fila.ip, fila.paciente_id, fila.accion, fila.detalle].join('|'));
+  insertaBit.run(fila);
+});
+
+function verificarBitacora() {
+  let prev = 'GENESIS', n = 0;
+  for (const f of db.prepare('SELECT * FROM bitacora ORDER BY id').iterate()) {
+    const h = sha([prev, f.fecha, f.usuario_id, f.usuario, f.ip, f.paciente_id, f.accion, f.detalle].join('|'));
+    if (f.hash_previo !== prev || f.hash !== h) return { integra: false, registros: n, fallo_en: f.id };
+    prev = f.hash; n++;
+  }
+  return { integra: true, registros: n };
+}
+
+module.exports = { db, registrar, verificarBitacora, sha, DATA_DIR };

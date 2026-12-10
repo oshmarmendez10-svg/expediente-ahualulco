@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Expediente clínico · Hospital Ahualulco</title>
+<link rel="icon" href="/img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<!-- PORTADA / INICIO DE SESIÓN -->
+<section id="portada" aria-label="Portada" hidden>
+  <div class="pc">
+    <div class="pl1"><div class="ph1"></div><div class="ring"></div><div class="ring b"></div></div>
+    <div class="pr"><div class="pchips"><span>24H</span><span>SLP</span><span class="m" aria-hidden="true">☰</span></div></div>
+    <img class="pcl" src="/img/logo.png" alt="Logotipo Hospital de Especialidades Médicas Ahualulco">
+    <img class="per" src="/img/persona.webp" alt="">
+    <div class="ptx">
+      <h1 class="hosp-nombre">Hospital Ahualulco</h1>
+      <p>Expediente clínico electrónico para todas las especialidades del hospital.</p>
+      <form id="fLogin" class="login" autocomplete="on">
+        <label>Usuario<input name="usuario" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+        <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+        <label id="lCodigo" hidden>Código de verificación<input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+        <p class="lerr" id="lErr" role="alert"></p>
+        <button class="btn">Entrar</button>
+      </form>
+      <button class="pbt" id="pEntrar" hidden><b>01</b><span>Entrar al expediente ›</span></button>
+    </div>
+    <button class="play" id="pPlay" aria-label="Entrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l15 9-15 9z"/></svg></button>
+    <ul class="plist">
+      <li><button data-area="Urgencias"><span class="lb"><b>01</b>Urgencias</span><img src="/img/t0.jpg" alt=""></button></li>
+      <li><button data-area="Hospitalización"><span class="lb"><b>02</b>Hospitalización</span><img src="/img/t1.jpg" alt=""></button></li>
+      <li><button data-area="Terapia intensiva"><span class="lb"><b>03</b>Terapia intensiva</span><img src="/img/t2.jpg" alt=""></button></li>
+      <li><button data-area="Consulta externa"><span class="lb"><b>04</b>Consulta externa</span><img src="/img/t3.jpg" alt=""></button></li>
+      <li><button data-area=""><span class="lb"><b>05</b>Todos los pacientes</span><img src="/img/t4.jpg" alt=""></button></li>
+    </ul>
+  </div>
+  <p class="pnote">Acceso exclusivo para personal autorizado. Toda actividad queda registrada.</p>
+</section>
+
+<!-- APLICACIÓN -->
+<div id="app" hidden>
+  <div class="bar"><span>Urgencias 24 horas</span><span id="quien"></span></div>
+  <header class="top">
+    <img class="logo home" src="/img/logo.png" alt="Ir a la portada" tabindex="0">
+    <div><div class="h1 home hosp-nombre" tabindex="0">Hospital Ahualulco</div><div class="sub">Expediente clínico electrónico</div></div>
+    <span class="sp"></span>
+    <button id="bPortada" class="ghost">‹ Portada</button>
+    <button id="bAdmin" class="ghost" hidden>Administración</button>
+    <button id="bCuenta" class="ghost">Mi cuenta</button>
+    <button id="bSalir" class="ghost">Cerrar sesión</button>
+  </header>
+  <div class="wrap" id="wrap">
+    <aside class="side" id="side">
+      <input id="q" type="search" placeholder="Buscar nombre, expediente o CURP" aria-label="Buscar paciente">
+      <select id="area" aria-label="Filtrar por área">
+        <option value="">Todas las áreas</option><option>Urgencias</option><option>Hospitalización</option><option>Terapia intensiva</option><option>Quirófano</option><option>Consulta externa</option><option>Alta</option>
+      </select>
+      <button id="bNuevo" class="btn" hidden>+ Nuevo paciente</button>
+      <ul class="pl" id="pl"></ul>
+    </aside>
+    <main id="view"></main>
+  </div>
+</div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div class="toast" id="toast" role="status"></div>
+<div id="print" aria-hidden="true"></div>
+<script src="/app.js"></script>
+</body>
+</html>

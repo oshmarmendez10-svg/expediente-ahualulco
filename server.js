@@ -1,0 +1,525 @@
+// Servidor del expediente clínico: API con sesiones, roles, firma de notas y bitácora.
+require('dotenv').config({ quiet: true });
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const express = require('express');
+const session = require('express-session');
+const SqliteStore = require('better-sqlite3-session-store')(session);
+const bcrypt = require('bcryptjs');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
+const multer = require('multer');
+const { authenticator } = require('otplib');
+const QRCode = require('qrcode');
+const { db, registrar, verificarBitacora, sha, DATA_DIR } = require('./db');
+
+const PORT = Number(process.env.PORT || 3000);
+const PROD = process.env.NODE_ENV === 'production';
+const HOSPITAL = process.env.HOSPITAL_NOMBRE || 'Hospital';
+const MIN_PASS = 10;
+
+// Secreto de sesión: del entorno o generado una vez y guardado en la carpeta de datos.
+let SECRET = process.env.SESSION_SECRET;
+if (!SECRET) {
+  const f = path.join(DATA_DIR, '.secreto_sesion');
+  if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
+  SECRET = fs.readFileSync(f, 'utf8');
+}
+
+const app = express();
+if (PROD) app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'default-src': ["'self'"],
+      'script-src': ["'self'"],
+      'style-src': ["'self'", 'https://fonts.googleapis.com'],
+      'font-src': ["'self'", 'https://fonts.gstatic.com'],
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'frame-ancestors': ["'none'"],
+      'upgrade-insecure-requests': PROD ? [] : null,
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+}));
+app.use(express.json({ limit: '200kb' }));
+app.use(session({
+  name: 'exp.sid',
+  secret: SECRET,
+  store: new SqliteStore({ client: db, expired: { clear: true, intervalMs: 15 * 60 * 1000 } }),
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: { httpOnly: true, sameSite: 'strict', secure: PROD, maxAge: 30 * 60 * 1000 },
+}));
+app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: PROD ? '1h' : 0 }));
+
+// ---------- utilidades ----------
+const q = {
+  usuarioPorId: db.prepare('SELECT * FROM usuarios WHERE id = ?'),
+  usuarioPorNombre: db.prepare('SELECT * FROM usuarios WHERE usuario = ?'),
+  paciente: db.prepare('SELECT * FROM pacientes WHERE id = ?'),
+};
+const ahora = () => new Date().toISOString();
+const err = (res, code, msg) => res.status(code).json({ error: msg });
+const txt = (v, max = 4000) => (v == null ? null : String(v).trim().slice(0, max) || null);
+const ip = (req) => req.ip;
+const publico = (u) => u && ({
+  id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, especialidad: u.especialidad, cedula: u.cedula,
+  activo: !!u.activo, cambiar_password: !!u.cambiar_password, totp_activo: !!u.totp_activo,
+  bloqueado: !!(u.bloqueado_hasta && u.bloqueado_hasta > Date.now()),
+});
+const log = (req, accion, paciente_id, detalle) => registrar({
+  usuario_id: req.user?.id, usuario: req.user?.usuario, ip: ip(req), paciente_id, accion, detalle,
+});
+
+const CLINICO = ['medico', 'enfermeria'];
+function auth(req, res, next) {
+  const u = req.session.uid && q.usuarioPorId.get(req.session.uid);
+  if (!u || !u.activo) { req.session.destroy?.(() => {}); return err(res, 401, 'Sesión expirada. Vuelve a iniciar sesión.'); }
+  req.user = u;
+  if (req.method !== 'GET' && req.get('x-csrf') !== req.session.csrf) return err(res, 403, 'Solicitud no válida. Recarga la página.');
+  if (u.cambiar_password && !req.path.startsWith('/api/me') && req.path !== '/api/logout') return err(res, 403, 'Debes cambiar tu contraseña primero.');
+  next();
+}
+const rol = (...roles) => (req, res, next) => (roles.includes(req.user.rol) ? next() : err(res, 403, 'Tu perfil no tiene permiso para esta acción.'));
+function pacienteOk(req, res, next) {
+  const p = q.paciente.get(Number(req.params.id));
+  if (!p) return err(res, 404, 'Paciente no encontrado');
+  req.pac = p; next();
+}
+async function confirmaPassword(req, res) {
+  const ok = req.body?.password && await bcrypt.compare(String(req.body.password), req.user.hash);
+  if (!ok) { err(res, 401, 'Contraseña incorrecta. La firma requiere tu contraseña.'); return false; }
+  return true;
+}
+
+// ---------- configuración pública ----------
+app.get('/api/config', (req, res) => res.json({ hospital: HOSPITAL }));
+
+// ---------- sesión ----------
+const limiteLogin = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera 15 minutos.' } });
+
+app.post('/api/login', limiteLogin, async (req, res) => {
+  const usuario = txt(req.body?.usuario, 60)?.toLowerCase();
+  const password = String(req.body?.password || '');
+  const u = usuario && q.usuarioPorNombre.get(usuario);
+  const falla = (msg = 'Usuario o contraseña incorrectos') => {
+    registrar({ usuario: usuario || '?', ip: ip(req), accion: 'Inicio de sesión fallido' });
+    return err(res, 401, msg);
+  };
+  if (!u || !u.activo) { await bcrypt.compare(password, '$2a$12$abcdefghijklmnopqrstuuJ7I6zZbGx1J7cUbvWq0Ijdd7m9yWm'); return falla(); }
+  if (u.bloqueado_hasta && u.bloqueado_hasta > Date.now()) return err(res, 423, 'Cuenta bloqueada temporalmente por intentos fallidos. Intenta en 15 minutos o pide al administrador que la desbloquee.');
+  if (!(await bcrypt.compare(password, u.hash))) {
+    const n = u.intentos + 1;
+    db.prepare('UPDATE usuarios SET intentos = ?, bloqueado_hasta = ? WHERE id = ?').run(n >= 5 ? 0 : n, n >= 5 ? Date.now() + 15 * 60 * 1000 : null, u.id);
+    return falla();
+  }
+  if (u.totp_activo) {
+    const code = txt(req.body?.codigo, 10);
+    if (!code) return res.json({ requiere_codigo: true });
+    if (!authenticator.check(code, u.totp_secreto)) return falla('Código de verificación incorrecto');
+  }
+  db.prepare('UPDATE usuarios SET intentos = 0, bloqueado_hasta = NULL WHERE id = ?').run(u.id);
+  req.session.regenerate((e) => {
+    if (e) return err(res, 500, 'No se pudo iniciar sesión');
+    req.session.uid = u.id;
+    req.session.csrf = crypto.randomBytes(24).toString('hex');
+    registrar({ usuario_id: u.id, usuario: u.usuario, ip: ip(req), accion: 'Inicio de sesión' });
+    res.json({ ok: true });
+  });
+});
+
+app.post('/api/logout', auth, (req, res) => {
+  log(req, 'Cierre de sesión');
+  req.session.destroy(() => res.clearCookie('exp.sid').json({ ok: true }));
+});
+
+app.get('/api/me', auth, (req, res) => res.json({ ...publico(req.user), csrf: req.session.csrf, hospital: HOSPITAL }));
+
+app.post('/api/me/password', auth, async (req, res) => {
+  const { actual, nueva } = req.body || {};
+  if (!(await bcrypt.compare(String(actual || ''), req.user.hash))) return err(res, 401, 'La contraseña actual no es correcta');
+  if (!nueva || String(nueva).length < MIN_PASS) return err(res, 400, `La contraseña nueva debe tener al menos ${MIN_PASS} caracteres`);
+  if (String(nueva) === String(actual)) return err(res, 400, 'La contraseña nueva debe ser distinta');
+  db.prepare('UPDATE usuarios SET hash = ?, cambiar_password = 0 WHERE id = ?').run(await bcrypt.hash(String(nueva), 12), req.user.id);
+  log(req, 'Cambió su contraseña');
+  res.json({ ok: true });
+});
+
+app.post('/api/me/totp/preparar', auth, async (req, res) => {
+  const secreto = authenticator.generateSecret();
+  db.prepare('UPDATE usuarios SET totp_secreto = ?, totp_activo = 0 WHERE id = ?').run(secreto, req.user.id);
+  const qr = await QRCode.toDataURL(authenticator.keyuri(req.user.usuario, HOSPITAL, secreto));
+  res.json({ qr, secreto });
+});
+app.post('/api/me/totp/activar', auth, (req, res) => {
+  const u = q.usuarioPorId.get(req.user.id);
+  if (!u.totp_secreto || !authenticator.check(String(req.body?.codigo || ''), u.totp_secreto)) return err(res, 400, 'Código incorrecto');
+  db.prepare('UPDATE usuarios SET totp_activo = 1 WHERE id = ?').run(u.id);
+  log(req, 'Activó verificación en dos pasos');
+  res.json({ ok: true });
+});
+app.post('/api/me/totp/desactivar', auth, async (req, res) => {
+  if (!(await confirmaPassword(req, res))) return;
+  db.prepare('UPDATE usuarios SET totp_activo = 0, totp_secreto = NULL WHERE id = ?').run(req.user.id);
+  log(req, 'Desactivó verificación en dos pasos');
+  res.json({ ok: true });
+});
+
+// ---------- catálogos ----------
+app.get('/api/medicos', auth, (req, res) => {
+  res.json(db.prepare("SELECT id, nombre, especialidad FROM usuarios WHERE rol = 'medico' AND activo = 1 ORDER BY nombre").all());
+});
+
+// ---------- pacientes ----------
+const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano', 'Consulta externa', 'Alta'];
+
+app.get('/api/pacientes', auth, (req, res) => {
+  const busca = `%${txt(req.query.q, 80) || ''}%`;
+  const area = txt(req.query.area, 40);
+  const filas = db.prepare(`
+    SELECT p.id, p.expediente, p.nombre, p.apellidos, p.nacimiento, p.sexo, p.area, p.cama, p.especialidad,
+           u.nombre AS tratante,
+           (SELECT COUNT(*) FROM alergias a WHERE a.paciente_id = p.id AND a.activa = 1) AS n_alergias
+    FROM pacientes p LEFT JOIN usuarios u ON u.id = p.tratante_id
+    WHERE (p.nombre || ' ' || p.apellidos || ' ' || p.expediente || ' ' || IFNULL(p.curp,'')) LIKE ?
+      AND (? IS NULL OR p.area = ?)
+    ORDER BY CASE p.area WHEN 'Urgencias' THEN 0 WHEN 'Terapia intensiva' THEN 1 WHEN 'Quirófano' THEN 2 WHEN 'Hospitalización' THEN 3 WHEN 'Consulta externa' THEN 4 ELSE 5 END, p.apellidos
+    LIMIT 300`).all(busca, area, area);
+  if (req.user.rol === 'admin') return err(res, 403, 'El administrador no tiene acceso a expedientes.');
+  res.json(filas);
+});
+
+function datosPaciente(b, parcial) {
+  const d = {
+    nombre: txt(b.nombre, 80), apellidos: txt(b.apellidos, 120), nacimiento: txt(b.nacimiento, 10), sexo: txt(b.sexo, 1),
+    curp: txt(b.curp, 18)?.toUpperCase() ?? null, telefono: txt(b.telefono, 30), direccion: txt(b.direccion, 300),
+    contacto_emergencia: txt(b.contacto_emergencia, 200), sangre: txt(b.sangre, 4),
+    area: txt(b.area, 40) || 'Consulta externa', cama: txt(b.cama, 20), especialidad: txt(b.especialidad, 60),
+    tratante_id: b.tratante_id ? Number(b.tratante_id) : null,
+    consentimiento_privacidad: b.consentimiento_privacidad ? 1 : 0,
+  };
+  if (!parcial) {
+    if (!d.nombre || !d.apellidos || !d.nacimiento || !['F', 'M', 'X'].includes(d.sexo)) return { error: 'Nombre, apellidos, fecha de nacimiento y sexo son obligatorios' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.nacimiento)) return { error: 'Fecha de nacimiento no válida' };
+  }
+  if (!AREAS.includes(d.area)) return { error: 'Área no válida' };
+  if (!d.consentimiento_privacidad) return { error: 'Falta registrar que el paciente aceptó el aviso de privacidad' };
+  return { d };
+}
+
+app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req, res) => {
+  const { d, error } = datosPaciente(req.body || {});
+  if (error) return err(res, 400, error);
+  const crear = db.transaction(() => {
+    const r = db.prepare(`INSERT INTO pacientes (expediente, nombre, apellidos, nacimiento, sexo, curp, telefono, direccion, contacto_emergencia, sangre, area, cama, especialidad, tratante_id, consentimiento_privacidad)
+      VALUES (@exp, @nombre, @apellidos, @nacimiento, @sexo, @curp, @telefono, @direccion, @contacto_emergencia, @sangre, @area, @cama, @especialidad, @tratante_id, @consentimiento_privacidad)`)
+      .run({ ...d, exp: 'TMP-' + crypto.randomUUID() });
+    const exp = `HA-${new Date().getFullYear()}-${String(r.lastInsertRowid).padStart(5, '0')}`;
+    db.prepare('UPDATE pacientes SET expediente = ? WHERE id = ?').run(exp, r.lastInsertRowid);
+    return { id: Number(r.lastInsertRowid), expediente: exp };
+  });
+  const p = crear();
+  log(req, 'Creó expediente', p.id, p.expediente);
+  res.json(p);
+});
+
+app.put('/api/pacientes/:id', auth, rol('medico', 'recepcion', 'enfermeria'), pacienteOk, (req, res) => {
+  const { d, error } = datosPaciente({ ...req.pac, ...req.body, consentimiento_privacidad: req.body?.consentimiento_privacidad ?? req.pac.consentimiento_privacidad }, false);
+  if (error) return err(res, 400, error);
+  db.prepare(`UPDATE pacientes SET nombre=@nombre, apellidos=@apellidos, nacimiento=@nacimiento, sexo=@sexo, curp=@curp, telefono=@telefono,
+    direccion=@direccion, contacto_emergencia=@contacto_emergencia, sangre=@sangre, area=@area, cama=@cama, especialidad=@especialidad,
+    tratante_id=@tratante_id, consentimiento_privacidad=@consentimiento_privacidad, actualizado=@act WHERE id=@id`)
+    .run({ ...d, act: ahora(), id: req.pac.id });
+  const cambios = Object.keys(d).filter((k) => String(d[k] ?? '') !== String(req.pac[k] ?? '')).join(', ');
+  log(req, 'Actualizó datos del paciente', req.pac.id, cambios || 'sin cambios');
+  res.json({ ok: true });
+});
+
+app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
+  const p = req.pac, r = req.user.rol;
+  if (r === 'admin') return err(res, 403, 'El administrador no tiene acceso a expedientes.');
+  const tratante = p.tratante_id ? q.usuarioPorId.get(p.tratante_id) : null;
+  const base = {
+    id: p.id, expediente: p.expediente, nombre: p.nombre, apellidos: p.apellidos, nacimiento: p.nacimiento, sexo: p.sexo,
+    curp: p.curp, telefono: p.telefono, direccion: p.direccion, contacto_emergencia: p.contacto_emergencia, sangre: p.sangre,
+    area: p.area, cama: p.cama, especialidad: p.especialidad, tratante_id: p.tratante_id, tratante: tratante?.nombre || null,
+    consentimiento_privacidad: !!p.consentimiento_privacidad,
+  };
+  log(req, 'Abrió el expediente', p.id);
+  if (r === 'recepcion') return res.json({ ...base, clinico: false });
+  const notas = db.prepare(`SELECT n.*, u.nombre AS autor, u.cedula FROM notas n JOIN usuarios u ON u.id = n.autor_id
+    WHERE n.paciente_id = ? AND (n.estado = 'firmada' OR n.autor_id = ?) ORDER BY COALESCE(n.firmada, n.creada) DESC`).all(p.id, req.user.id);
+  const adendas = db.prepare(`SELECT a.*, u.nombre AS autor FROM adendas a JOIN usuarios u ON u.id = a.autor_id
+    WHERE a.nota_id IN (SELECT id FROM notas WHERE paciente_id = ?) ORDER BY a.fecha`).all(p.id);
+  for (const n of notas) n.adendas = adendas.filter((a) => a.nota_id === n.id);
+  const recetas = db.prepare(`SELECT r.*, u.nombre AS medico, u.cedula, u.especialidad FROM recetas r JOIN usuarios u ON u.id = r.medico_id
+    WHERE r.paciente_id = ? ORDER BY r.fecha DESC`).all(p.id);
+  const items = db.prepare('SELECT * FROM receta_items WHERE receta_id = ?');
+  for (const x of recetas) x.items = items.all(x.id);
+  res.json({
+    ...base, clinico: true,
+    historia: { heredofamiliares: p.hc_heredofamiliares, patologicos: p.hc_patologicos, no_patologicos: p.hc_no_patologicos, gineco: p.hc_gineco, padecimiento: p.hc_padecimiento },
+    alergias: db.prepare(`SELECT a.*, u.nombre AS registro FROM alergias a JOIN usuarios u ON u.id = a.registro_id WHERE paciente_id = ? AND activa = 1 ORDER BY fecha`).all(p.id),
+    diagnosticos: db.prepare(`SELECT d.*, u.nombre AS registro FROM diagnosticos d JOIN usuarios u ON u.id = d.registro_id WHERE paciente_id = ? ORDER BY activo DESC, fecha DESC`).all(p.id),
+    signos: db.prepare(`SELECT s.*, u.nombre AS registro FROM signos s JOIN usuarios u ON u.id = s.registro_id WHERE paciente_id = ? ORDER BY fecha DESC LIMIT 100`).all(p.id),
+    estudios: db.prepare(`SELECT e.id, e.tipo, e.nombre, e.resultado, e.estado, e.fecha, e.archivo_nombre, (e.archivo IS NOT NULL) AS tiene_archivo, u.nombre AS registro
+      FROM estudios e JOIN usuarios u ON u.id = e.registro_id WHERE paciente_id = ? ORDER BY fecha DESC`).all(p.id),
+    notas, recetas,
+  });
+});
+
+app.put('/api/pacientes/:id/historia', auth, rol('medico'), pacienteOk, (req, res) => {
+  const b = req.body || {};
+  db.prepare(`UPDATE pacientes SET hc_heredofamiliares=?, hc_patologicos=?, hc_no_patologicos=?, hc_gineco=?, hc_padecimiento=?, actualizado=? WHERE id=?`)
+    .run(txt(b.heredofamiliares), txt(b.patologicos), txt(b.no_patologicos), txt(b.gineco), txt(b.padecimiento), ahora(), req.pac.id);
+  log(req, 'Actualizó historia clínica', req.pac.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/pacientes/:id/alergias', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+  const s = txt(req.body?.sustancia, 120);
+  if (!s) return err(res, 400, 'Indica la sustancia');
+  db.prepare('INSERT INTO alergias (paciente_id, sustancia, reaccion, registro_id) VALUES (?,?,?,?)').run(req.pac.id, s, txt(req.body?.reaccion, 200), req.user.id);
+  log(req, 'Registró alergia', req.pac.id, s);
+  res.json({ ok: true });
+});
+app.post('/api/alergias/:aid/descartar', auth, rol('medico'), (req, res) => {
+  const a = db.prepare('SELECT * FROM alergias WHERE id = ?').get(Number(req.params.aid));
+  if (!a) return err(res, 404, 'No encontrada');
+  db.prepare('UPDATE alergias SET activa = 0 WHERE id = ?').run(a.id);
+  log(req, 'Descartó alergia', a.paciente_id, `${a.sustancia}: ${txt(req.body?.motivo, 200) || 'sin motivo'}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/pacientes/:id/diagnosticos', auth, rol('medico'), pacienteOk, (req, res) => {
+  const c = txt(req.body?.cie10, 10)?.toUpperCase(), d = txt(req.body?.descripcion, 200);
+  if (!c || !d) return err(res, 400, 'Código CIE-10 y descripción son obligatorios');
+  db.prepare('INSERT INTO diagnosticos (paciente_id, cie10, descripcion, registro_id) VALUES (?,?,?,?)').run(req.pac.id, c, d, req.user.id);
+  log(req, 'Agregó diagnóstico', req.pac.id, `${c} ${d}`);
+  res.json({ ok: true });
+});
+app.post('/api/diagnosticos/:did/resolver', auth, rol('medico'), (req, res) => {
+  const d = db.prepare('SELECT * FROM diagnosticos WHERE id = ?').get(Number(req.params.did));
+  if (!d) return err(res, 404, 'No encontrado');
+  db.prepare('UPDATE diagnosticos SET activo = 0 WHERE id = ?').run(d.id);
+  log(req, 'Marcó diagnóstico como resuelto', d.paciente_id, `${d.cie10} ${d.descripcion}`);
+  res.json({ ok: true });
+});
+
+// ---------- notas médicas (NOM-004) ----------
+const TIPOS_NOTA = ['Historia clínica', 'Nota de urgencias', 'Nota de ingreso', 'Nota de evolución', 'Nota de interconsulta', 'Nota de referencia/traslado',
+  'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Nota de consulta externa'];
+const selloNota = (n) => sha([n.id, n.paciente_id, n.autor_id, n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.firmada].join('|'));
+
+function camposNota(b) {
+  const n = { tipo: txt(b.tipo, 60), subjetivo: txt(b.subjetivo), objetivo: txt(b.objetivo), diagnostico: txt(b.diagnostico, 1000), plan: txt(b.plan), pronostico: txt(b.pronostico, 300) };
+  if (!TIPOS_NOTA.includes(n.tipo)) return { error: 'Tipo de nota no válido' };
+  return { n };
+}
+
+app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, async (req, res) => {
+  const { n, error } = camposNota(req.body || {});
+  if (error) return err(res, 400, error);
+  const firmarYa = !!req.body?.firmar;
+  if (firmarYa) {
+    if (!n.diagnostico || !n.plan) return err(res, 400, 'Para firmar, la nota necesita al menos diagnóstico y plan');
+    if (!(await confirmaPassword(req, res))) return;
+  }
+  const r = db.prepare(`INSERT INTO notas (paciente_id, tipo, autor_id, especialidad, subjetivo, objetivo, diagnostico, plan, pronostico)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run(req.pac.id, n.tipo, req.user.id, req.user.especialidad, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico);
+  const id = Number(r.lastInsertRowid);
+  if (firmarYa) sellar(id);
+  log(req, firmarYa ? 'Firmó nota' : 'Guardó borrador de nota', req.pac.id, `${n.tipo} #${id}`);
+  res.json({ id });
+});
+
+function sellar(id) {
+  const tx = db.transaction(() => {
+    const f = ahora();
+    const n = db.prepare('SELECT * FROM notas WHERE id = ?').get(id);
+    const s = selloNota({ ...n, firmada: f });
+    db.prepare("UPDATE notas SET estado = 'firmada', firmada = ?, sello = ? WHERE id = ? AND estado = 'borrador'").run(f, s, id);
+  });
+  tx();
+}
+
+app.put('/api/notas/:nid', auth, rol('medico'), (req, res) => {
+  const nota = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
+  if (!nota) return err(res, 404, 'Nota no encontrada');
+  if (nota.autor_id !== req.user.id) return err(res, 403, 'Solo el autor puede editar su borrador');
+  if (nota.estado === 'firmada') return err(res, 409, 'La nota ya está firmada. Solo puedes agregar una adenda.');
+  const { n, error } = camposNota(req.body || {});
+  if (error) return err(res, 400, error);
+  db.prepare('UPDATE notas SET tipo=?, subjetivo=?, objetivo=?, diagnostico=?, plan=?, pronostico=? WHERE id=?')
+    .run(n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, nota.id);
+  log(req, 'Editó borrador de nota', nota.paciente_id, `#${nota.id}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/notas/:nid/firmar', auth, rol('medico'), async (req, res) => {
+  const nota = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
+  if (!nota) return err(res, 404, 'Nota no encontrada');
+  if (nota.autor_id !== req.user.id) return err(res, 403, 'Solo el autor puede firmar su nota');
+  if (nota.estado === 'firmada') return err(res, 409, 'La nota ya está firmada');
+  if (!nota.diagnostico || !nota.plan) return err(res, 400, 'Para firmar, la nota necesita al menos diagnóstico y plan');
+  if (!(await confirmaPassword(req, res))) return;
+  sellar(nota.id);
+  log(req, 'Firmó nota', nota.paciente_id, `${nota.tipo} #${nota.id}`);
+  res.json({ ok: true });
+});
+
+app.delete('/api/notas/:nid', auth, rol('medico'), (req, res) => {
+  const nota = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
+  if (!nota) return err(res, 404, 'Nota no encontrada');
+  if (nota.autor_id !== req.user.id || nota.estado !== 'borrador') return err(res, 403, 'Solo puedes descartar tus borradores sin firmar');
+  db.prepare('DELETE FROM notas WHERE id = ?').run(nota.id);
+  log(req, 'Descartó borrador de nota', nota.paciente_id, `#${nota.id}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/notas/:nid/adendas', auth, rol('medico'), async (req, res) => {
+  const nota = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
+  if (!nota || nota.estado !== 'firmada') return err(res, 400, 'Solo las notas firmadas admiten adenda');
+  const t = txt(req.body?.texto);
+  if (!t) return err(res, 400, 'Escribe el texto de la adenda');
+  if (!(await confirmaPassword(req, res))) return;
+  const f = ahora();
+  db.prepare('INSERT INTO adendas (nota_id, autor_id, texto, fecha, sello) VALUES (?,?,?,?,?)').run(nota.id, req.user.id, t, f, sha([nota.sello, req.user.id, t, f].join('|')));
+  log(req, 'Agregó adenda', nota.paciente_id, `nota #${nota.id}`);
+  res.json({ ok: true });
+});
+
+// Verifica que el contenido de una nota firmada no cambió desde la firma.
+app.get('/api/notas/:nid/verificar', auth, rol(...CLINICO), (req, res) => {
+  const n = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
+  if (!n || n.estado !== 'firmada') return err(res, 404, 'Nota firmada no encontrada');
+  res.json({ integra: selloNota(n) === n.sello, sello: n.sello });
+});
+
+// ---------- signos vitales ----------
+const num = (v, min, max) => { if (v === '' || v == null) return null; const x = Number(v); return Number.isFinite(x) && x >= min && x <= max ? x : NaN; };
+app.post('/api/pacientes/:id/signos', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+  const b = req.body || {};
+  const s = { ta: txt(b.ta, 9), fc: num(b.fc, 20, 250), fr: num(b.fr, 4, 80), temp: num(b.temp, 30, 45), sat: num(b.sat, 40, 100),
+    glucosa: num(b.glucosa, 10, 1500), peso: num(b.peso, 0.3, 400), talla: num(b.talla, 20, 250), dolor: num(b.dolor, 0, 10), observaciones: txt(b.observaciones, 500) };
+  if (s.ta && !/^\d{2,3}\/\d{2,3}$/.test(s.ta)) return err(res, 400, 'Tensión arterial en formato 120/80');
+  for (const k of ['fc', 'fr', 'temp', 'sat', 'glucosa', 'peso', 'talla', 'dolor']) if (Number.isNaN(s[k])) return err(res, 400, `Valor fuera de rango: ${k}`);
+  if (!s.ta && s.fc == null && s.temp == null && s.sat == null) return err(res, 400, 'Registra al menos un signo vital');
+  db.prepare(`INSERT INTO signos (paciente_id, registro_id, fecha, ta, fc, fr, temp, sat, glucosa, peso, talla, dolor, observaciones)
+    VALUES (@p, @u, @f, @ta, @fc, @fr, @temp, @sat, @glucosa, @peso, @talla, @dolor, @observaciones)`).run({ ...s, p: req.pac.id, u: req.user.id, f: ahora() });
+  log(req, 'Registró signos vitales', req.pac.id);
+  res.json({ ok: true });
+});
+
+// ---------- estudios y archivos ----------
+const TIPOS_ARCHIVO = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+const subir = multer({
+  storage: multer.diskStorage({
+    destination: path.join(DATA_DIR, 'archivos'),
+    filename: (req, f, cb) => cb(null, crypto.randomUUID() + (TIPOS_ARCHIVO[f.mimetype] || '')),
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (req, f, cb) => cb(null, !!TIPOS_ARCHIVO[f.mimetype]),
+});
+
+app.post('/api/pacientes/:id/estudios', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+  subir.single('archivo')(req, res, (e) => {
+    if (e) return err(res, 400, e.code === 'LIMIT_FILE_SIZE' ? 'El archivo pasa de 15 MB' : 'No se pudo subir el archivo');
+    const b = req.body || {};
+    const tipo = ['Laboratorio', 'Imagen', 'Otro'].includes(b.tipo) ? b.tipo : 'Otro';
+    const nombre = txt(b.nombre, 160);
+    if (!nombre) { if (req.file) fs.unlinkSync(req.file.path); return err(res, 400, 'Indica el nombre del estudio'); }
+    const estado = ['Pendiente', 'Normal', 'Alterado', 'Revisado'].includes(b.estado) ? b.estado : 'Pendiente';
+    db.prepare(`INSERT INTO estudios (paciente_id, registro_id, tipo, nombre, resultado, estado, archivo, archivo_nombre, archivo_mime) VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run(req.pac.id, req.user.id, tipo, nombre, txt(b.resultado), estado, req.file?.filename || null, txt(req.file?.originalname, 200), req.file?.mimetype || null);
+    log(req, 'Registró estudio', req.pac.id, `${tipo}: ${nombre}${req.file ? ' (con archivo)' : ''}`);
+    res.json({ ok: true });
+  });
+});
+
+app.get('/api/estudios/:eid/archivo', auth, rol(...CLINICO), (req, res) => {
+  const e = db.prepare('SELECT * FROM estudios WHERE id = ?').get(Number(req.params.eid));
+  if (!e || !e.archivo) return err(res, 404, 'Archivo no encontrado');
+  log(req, 'Abrió archivo de estudio', e.paciente_id, e.nombre);
+  res.setHeader('Content-Type', e.archivo_mime);
+  res.setHeader('Content-Disposition', `inline; filename="estudio-${e.id}${TIPOS_ARCHIVO[e.archivo_mime] || ''}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(DATA_DIR, 'archivos', path.basename(e.archivo)));
+});
+
+// ---------- recetas ----------
+app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items.map((i) => ({ medicamento: txt(i.medicamento, 160), dosis: txt(i.dosis, 300), duracion: txt(i.duracion, 80) })).filter((i) => i.medicamento && i.dosis) : [];
+  if (!items.length) return err(res, 400, 'Agrega al menos un medicamento con su dosis');
+  if (!(await confirmaPassword(req, res))) return;
+  const f = ahora(), dx = txt(req.body?.diagnostico, 300), ind = txt(req.body?.indicaciones, 2000);
+  const id = db.transaction(() => {
+    const r = db.prepare('INSERT INTO recetas (paciente_id, medico_id, diagnostico, indicaciones, fecha, sello) VALUES (?,?,?,?,?,?)')
+      .run(req.pac.id, req.user.id, dx, ind, f, sha([req.pac.id, req.user.id, dx, ind, f, JSON.stringify(items)].join('|')));
+    const ins = db.prepare('INSERT INTO receta_items (receta_id, medicamento, dosis, duracion) VALUES (?,?,?,?)');
+    for (const i of items) ins.run(r.lastInsertRowid, i.medicamento, i.dosis, i.duracion);
+    return Number(r.lastInsertRowid);
+  })();
+  log(req, 'Emitió receta', req.pac.id, `#${id}: ${items.map((i) => i.medicamento).join(', ')}`);
+  res.json({ id });
+});
+
+// ---------- bitácora ----------
+app.get('/api/pacientes/:id/bitacora', auth, rol('medico'), pacienteOk, (req, res) => {
+  res.json(db.prepare('SELECT fecha, usuario, accion, detalle FROM bitacora WHERE paciente_id = ? ORDER BY id DESC LIMIT 500').all(req.pac.id));
+});
+app.get('/api/bitacora', auth, rol('admin'), (req, res) => {
+  res.json({
+    verificacion: verificarBitacora(),
+    registros: db.prepare(`SELECT b.fecha, b.usuario, b.ip, b.accion, b.detalle, p.expediente FROM bitacora b LEFT JOIN pacientes p ON p.id = b.paciente_id ORDER BY b.id DESC LIMIT 1000`).all(),
+  });
+});
+
+// ---------- administración de usuarios ----------
+app.get('/api/usuarios', auth, rol('admin'), (req, res) => res.json(db.prepare('SELECT * FROM usuarios ORDER BY activo DESC, nombre').all().map(publico)));
+
+app.post('/api/usuarios', auth, rol('admin'), async (req, res) => {
+  const b = req.body || {};
+  const usuario = txt(b.usuario, 40)?.toLowerCase();
+  if (!usuario || !/^[a-z0-9._-]{3,40}$/.test(usuario)) return err(res, 400, 'Usuario: 3 a 40 caracteres, solo letras, números, punto, guion');
+  if (!txt(b.nombre) || !['admin', 'medico', 'enfermeria', 'recepcion'].includes(b.rol)) return err(res, 400, 'Nombre y rol son obligatorios');
+  if (!b.password || String(b.password).length < MIN_PASS) return err(res, 400, `Contraseña temporal de al menos ${MIN_PASS} caracteres`);
+  if (q.usuarioPorNombre.get(usuario)) return err(res, 409, 'Ese usuario ya existe');
+  db.prepare('INSERT INTO usuarios (usuario, nombre, rol, especialidad, cedula, hash) VALUES (?,?,?,?,?,?)')
+    .run(usuario, txt(b.nombre, 120), b.rol, txt(b.especialidad, 60), txt(b.cedula, 20), await bcrypt.hash(String(b.password), 12));
+  log(req, 'Creó usuario', null, `${usuario} (${b.rol})`);
+  res.json({ ok: true });
+});
+
+app.put('/api/usuarios/:uid', auth, rol('admin'), async (req, res) => {
+  const u = q.usuarioPorId.get(Number(req.params.uid));
+  if (!u) return err(res, 404, 'Usuario no encontrado');
+  const b = req.body || {};
+  if (u.id === req.user.id && (b.activo === false || (b.rol && b.rol !== 'admin'))) return err(res, 400, 'No puedes desactivarte ni quitarte el rol de administrador');
+  const nuevoRol = ['admin', 'medico', 'enfermeria', 'recepcion'].includes(b.rol) ? b.rol : u.rol;
+  db.prepare('UPDATE usuarios SET nombre=?, rol=?, especialidad=?, cedula=?, activo=? WHERE id=?')
+    .run(txt(b.nombre, 120) || u.nombre, nuevoRol, b.especialidad !== undefined ? txt(b.especialidad, 60) : u.especialidad,
+      b.cedula !== undefined ? txt(b.cedula, 20) : u.cedula, b.activo === undefined ? u.activo : (b.activo ? 1 : 0), u.id);
+  if (b.password) {
+    if (String(b.password).length < MIN_PASS) return err(res, 400, `Contraseña temporal de al menos ${MIN_PASS} caracteres`);
+    db.prepare('UPDATE usuarios SET hash=?, cambiar_password=1, intentos=0, bloqueado_hasta=NULL, totp_activo=0, totp_secreto=NULL WHERE id=?').run(await bcrypt.hash(String(b.password), 12), u.id);
+    db.prepare("DELETE FROM sessions WHERE sess LIKE ?").run(`%"uid":${u.id},%`);
+  }
+  if (b.desbloquear) db.prepare('UPDATE usuarios SET intentos=0, bloqueado_hasta=NULL WHERE id=?').run(u.id);
+  log(req, 'Modificó usuario', null, `${u.usuario}${b.password ? ' (restableció contraseña)' : ''}${b.activo === false ? ' (desactivado)' : ''}`);
+  res.json({ ok: true });
+});
+
+app.use('/api', (req, res) => err(res, 404, 'Ruta no encontrada'));
+app.use((e, req, res, next) => {
+  console.error(e);
+  err(res, 500, /inalterable|firmada|no se puede|no se borran/.test(e.message) ? e.message : 'Error interno');
+});
+
+app.listen(PORT, () => console.log(`Expediente clínico en http://localhost:${PORT}`));

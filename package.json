@@ -1,0 +1,28 @@
+{
+  "name": "expediente-ahualulco",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Expediente clínico electrónico hospitalario",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js",
+    "respaldo": "node respaldo.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "better-sqlite3-session-store": "^0.1.0",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
+    "express-session": "^1.19.0",
+    "helmet": "^9.0.0",
+    "multer": "^2.5.0",
+    "otplib": "^12.0.1",
+    "qrcode": "^1.5.4"
+  }
+}
