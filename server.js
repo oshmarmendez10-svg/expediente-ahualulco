@@ -55,7 +55,11 @@ app.use(session({
   rolling: true,
   cookie: { httpOnly: true, sameSite: 'strict', secure: PROD, maxAge: 30 * 60 * 1000 },
 }));
-app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: PROD ? '1h' : 0 }));
+// HTML, JS y CSS se revalidan siempre (así cada actualización se ve al instante); las imágenes se guardan un día.
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: 'index.html',
+  setHeaders: (res, f) => res.setHeader('Cache-Control', /\.(png|jpe?g|webp)$/.test(f) ? 'public, max-age=86400' : 'no-cache'),
+}));
 
 // ---------- utilidades ----------
 const q = {
