@@ -219,3 +219,47 @@ body.rol-medico textarea,body.rol-medico .login{border-radius:8px}
 .cita .acc{grid-column:2;justify-content:flex-start;margin-top:4px}
 body.rol-medico .pl button{background:transparent}
 body.rol-medico .pl button:hover{background:rgba(255,255,255,.6)}
+
+/* ---------- versión limpia: sin rojo, pestañas pequeñas, citas en la barra ---------- */
+:root{--red:#9a6a12;--redbg:#fff7e8;--amb:#c98a1b}
+.tag.u{color:var(--pri);font-weight:600}
+.alg-dot{color:var(--amb)!important;font-weight:600}
+.alg{border-left-color:var(--amb);background:var(--redbg);color:#7a5410;text-transform:none;letter-spacing:.01em;font-size:14px;border-radius:0 10px 10px 0}
+.alg.none{border-left-color:var(--line);background:none;color:var(--mut)}
+.kpi.alerta b{color:var(--amb)}
+.danger{border-color:var(--line);color:var(--mut)}
+.toast.bad{background:#3b4a57}
+.bad-chain{color:var(--amb)}
+
+/* barra azul con citas */
+.bar{justify-content:flex-start;align-items:center}
+.bar .sp{flex:1}
+.barcitas{background:rgba(255,255,255,.14);border:0;color:#fff;min-height:28px;padding:0 14px;border-radius:999px!important;font-size:12px;letter-spacing:.03em;text-transform:none;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barcitas::before{content:"●";color:#b9e6b4;margin-right:8px;font-size:9px;vertical-align:2px}
+.barcitas:hover{background:rgba(255,255,255,.26)}
+@media(max-width:600px){.bar{flex-wrap:wrap}.bar .barcitas{order:-1;width:100%}}
+
+/* encabezado del paciente */
+.ph{padding:26px max(3vw,16px) 16px;gap:10px}
+.ph h2{font-size:clamp(24px,3vw,32px);text-transform:none;letter-spacing:0;font-weight:700}
+.meta{font-size:13px;text-transform:none;letter-spacing:.01em;gap:6px 22px}
+
+/* pestañas 1 a 8 en pequeño */
+.tabs{gap:6px;padding:10px max(3vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap;overflow:visible}
+.tabs button{display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;margin:0;padding:7px 14px;min-height:36px;border-radius:999px!important;font-size:12px;letter-spacing:.03em;text-transform:none;color:var(--mut);background:transparent}
+.tabs .tn{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;margin:0;font-family:Barlow,sans-serif;font-size:11px;font-weight:600;line-height:1;background:var(--pri2);color:var(--pri)}
+.tabs button:hover{background:rgba(255,255,255,.7);border-color:var(--line)}
+.tabs button[aria-selected=true]{background:#fff;color:var(--pri);border-color:var(--sky);font-weight:600}
+.tabs button[aria-selected=true] .tn{background:var(--grn);color:#fff}
+@media(max-width:600px){.tabs{flex-wrap:nowrap;overflow-x:auto}.tabs button{flex:none}}
+
+/* lista de pacientes más ligera */
+.pl .tn{font-size:16px}
+.pl b{text-transform:none;font-size:14px;letter-spacing:0}
+.pl small{text-transform:none;letter-spacing:.01em;font-size:12px}
+.pl .tag{text-transform:none;letter-spacing:.01em;font-size:12px}
+.card h3{text-transform:none;letter-spacing:.02em;font-size:15px}
+button{text-transform:none;letter-spacing:.01em;font-size:13px}
+.tabs{gap:2px}.tabs button{padding:6px 11px}
+.bar{text-transform:none;letter-spacing:.02em;font-size:12px}
+.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.tabs button{flex:none;padding:6px 9px;gap:6px}

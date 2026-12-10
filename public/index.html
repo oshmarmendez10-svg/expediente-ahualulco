@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=3">
+<link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
 
@@ -46,7 +46,7 @@
 
 <!-- APLICACIÓN -->
 <div id="app" hidden>
-  <div class="bar"><span>Urgencias 24 horas</span><span id="quien"></span></div>
+  <div class="bar"><button id="barCitas" class="barcitas" hidden></button><span class="sp"></span><span>Urgencias 24 horas</span><span id="quien"></span></div>
   <header class="top">
     <img class="logo home" src="/img/logo.png" alt="Ir a la portada" tabindex="0">
     <div><div class="h1 home hosp-nombre" tabindex="0">Hospital de Especialidades Médicas Ahualulco</div><div class="sub">Expediente clínico electrónico</div></div>
@@ -73,6 +73,6 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <div id="print" aria-hidden="true"></div>
-<script src="/app.js?v=3"></script>
+<script src="/app.js?v=4"></script>
 </body>
 </html>

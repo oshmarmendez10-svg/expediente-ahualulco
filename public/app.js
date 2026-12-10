@@ -83,7 +83,7 @@ const confirmar = (titulo, texto, ok = 'Confirmar') => new Promise((res) => {
 function showPortada() {
   $('#portada').hidden = false;
   $('#fLogin').hidden = !!me; $('#pEntrar').hidden = !me;
-  if (!me) { document.body.className = ''; $('#app').hidden = true; $('#fLogin').reset(); $('#lCodigo').hidden = true; setTimeout(() => $('#fLogin [name=usuario]').focus(), 50); }
+  if (!me) { $('#barCitas').hidden = true; document.body.className = ''; $('#app').hidden = true; $('#fLogin').reset(); $('#lCodigo').hidden = true; setTimeout(() => $('#fLogin [name=usuario]').focus(), 50); }
 }
 $('#fLogin').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -149,7 +149,7 @@ function pintarLista() {
     const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
     return `<li><button data-pid="${p.id}" aria-current="${p.id === cur}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>
       <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${esc(p.expediente)} · ${e.v} ${e.u} · ${esc(p.especialidad || 'Sin especialidad')}</small>
-      <span><span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · ' + esc(p.cama) : ''}</span>${p.n_alergias ? ' <span class="tag u alg-dot">· Alergias</span>' : ''}</span></button></li>`;
+      <span><span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · ' + esc(p.cama) : ''}</span>${p.n_alergias ? ' <span class="tag alg-dot">· Alergias</span>' : ''}</span></button></li>`;
   }).join('') : '<li class="empty">Sin resultados.</li>';
 }
 $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pid]'); if (b) { tab = 'res'; editNota = null; abrir(Number(b.dataset.pid)); } });
@@ -172,14 +172,14 @@ const recargar = () => abrir(cur, true);
 function render() {
   const p = ch, e = edad(p.nacimiento);
   const alg = !p.clinico ? '<div class="alg none">Información clínica restringida para tu perfil</div>'
-    : p.alergias.length ? `<div class="alg">⚠ Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
+    : p.alergias.length ? `<div class="alg">Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
     : '<div class="alg none">Sin alergias registradas</div>';
-  $('#view').innerHTML = `<section class="ph"><div class="big">${e.v}<small>${e.u}</small></div><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
-    <div class="meta"><span>Expediente <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
+  $('#view').innerHTML = `<section class="ph"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
+    <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Expediente <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
     ${esMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Receta</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button></div>` : ''}</section>
-    <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>${l}</button>`).join('')}</nav>
+    <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${i + 1}</span>${l}</button>`).join('')}</nav>
     <section class="pane" id="pane">${(VISTAS[tab] || VISTAS.dat)(p)}</section>`;
 }
 $('#view').addEventListener('click', (e) => {
@@ -300,6 +300,24 @@ async function formPaciente(desdeInicio) {
 }
 
 
+// ---------- citas en la barra azul ----------
+function pintarBarra(d) {
+  const b = $('#barCitas');
+  if (!me || me.rol !== 'medico') { b.hidden = true; return; }
+  const hoy = localISO().slice(0, 10), ahora = localISO();
+  const prox = d.citas.find((c) => c.fecha_hora >= ahora) || null;
+  const nHoy = d.citas.filter((c) => c.fecha_hora.startsWith(hoy)).length;
+  let t = nHoy ? `${nHoy} ${nHoy === 1 ? 'cita' : 'citas'} hoy` : 'Sin citas hoy';
+  if (prox) { const h = hora12(prox.fecha_hora.slice(11)); t += ` · Próxima: ${prox.fecha_hora.startsWith(hoy) ? '' : etiquetaDia(prox.fecha_hora.slice(0, 10)) + ', '}${h.t} ${h.ap} con ${prox.nombre} ${prox.apellidos}`; }
+  b.textContent = t; b.hidden = false;
+}
+async function refrescarBarra() {
+  if (!me || me.rol !== 'medico') return;
+  try { pintarBarra(await api('/api/inicio?desde=' + encodeURIComponent(localISO()))); } catch {}
+}
+$('#barCitas').addEventListener('click', () => { cur = null; pintarLista(); vistaInicio(); });
+setInterval(refrescarBarra, 5 * 60 * 1000);
+
 // ---------- inicio del médico ----------
 const pad2 = (n) => String(n).padStart(2, '0');
 const localISO = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -331,7 +349,7 @@ function datosCita(f) {
 }
 function dlgCita(pac) {
   openDlg(`<h3>Agendar cita</h3>${formCitaHtml(pac)}`, async (f) => {
-    await api('/api/citas', { method: 'POST', body: datosCita(f) }); toast('Cita agendada');
+    await api('/api/citas', { method: 'POST', body: datosCita(f) }); toast('Cita agendada'); refrescarBarra();
   }, { ok: 'Agendar cita' });
 }
 
@@ -340,6 +358,7 @@ async function vistaInicio() {
   let d;
   try { [d, todos] = await Promise.all([api('/api/inicio?desde=' + encodeURIComponent(localISO())), api('/api/pacientes')]); }
   catch (x) { if (x.message !== 'sesion') toast(x.message, true); return; }
+  pintarBarra(d);
   const h = new Date().getHours(), saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
   let diaAnt = '';
   const citas = d.citas.map((c) => {
