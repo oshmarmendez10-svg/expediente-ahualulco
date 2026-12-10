@@ -71,8 +71,11 @@ const ahora = () => new Date().toISOString();
 const err = (res, code, msg) => res.status(code).json({ error: msg });
 const txt = (v, max = 4000) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const ip = (req) => req.ip;
+const PERFIL = ['profesion', 'universidad', 'cedula', 'reg_ssa', 'telefono', 'domicilio', 'correo'];
+const perfil = (u) => Object.fromEntries(['nombre', 'especialidad', ...PERFIL].map((k) => [k, u?.[k] ?? null]));
 const publico = (u) => u && ({
   id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, especialidad: u.especialidad, cedula: u.cedula,
+  profesion: u.profesion, universidad: u.universidad, reg_ssa: u.reg_ssa, telefono: u.telefono, domicilio: u.domicilio, correo: u.correo,
   activo: !!u.activo, cambiar_password: !!u.cambiar_password, totp_activo: !!u.totp_activo,
   bloqueado: !!(u.bloqueado_hasta && u.bloqueado_hasta > Date.now()),
 });
@@ -153,6 +156,14 @@ app.post('/api/me/password', auth, async (req, res) => {
   if (String(nueva) === String(actual)) return err(res, 400, 'La contraseña nueva debe ser distinta');
   db.prepare('UPDATE usuarios SET hash = ?, cambiar_password = 0 WHERE id = ?').run(await bcrypt.hash(String(nueva), 12), req.user.id);
   log(req, 'Cambió su contraseña');
+  res.json({ ok: true });
+});
+
+app.put('/api/me/perfil', auth, rol('medico'), (req, res) => {
+  const b = req.body || {};
+  db.prepare('UPDATE usuarios SET profesion=?, universidad=?, cedula=?, reg_ssa=?, telefono=?, domicilio=?, correo=? WHERE id=?')
+    .run(txt(b.profesion, 80), txt(b.universidad, 160), txt(b.cedula, 20), txt(b.reg_ssa, 30), txt(b.telefono, 30), txt(b.domicilio, 200), txt(b.correo, 120), req.user.id);
+  log(req, 'Actualizó sus datos profesionales');
   res.json({ ok: true });
 });
 
@@ -276,6 +287,12 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
     estudios: db.prepare(`SELECT e.id, e.tipo, e.nombre, e.resultado, e.estado, e.fecha, e.archivo_nombre, (e.archivo IS NOT NULL) AS tiene_archivo, u.nombre AS registro
       FROM estudios e JOIN usuarios u ON u.id = e.registro_id WHERE paciente_id = ? ORDER BY fecha DESC`).all(p.id),
     notas, recetas,
+    atenciones: (() => {
+      const at = db.prepare(`SELECT a.*, u.nombre AS medico FROM atenciones a JOIN usuarios u ON u.id = a.medico_id WHERE a.paciente_id = ? ORDER BY a.folio DESC`).all(p.id);
+      const docs = db.prepare('SELECT id, tipo, datos, fecha FROM documentos WHERE atencion_id = ? ORDER BY id');
+      for (const a of at) { a.signos = JSON.parse(a.signos || '{}'); a.documentos = docs.all(a.id).map((d) => ({ ...d, datos: JSON.parse(d.datos) })); }
+      return at;
+    })(),
   });
 });
 
@@ -476,6 +493,54 @@ app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, async (r
 });
 
 
+
+// ---------- atenciones con folio y formatos firmados ----------
+const TIPOS_ATENCION = ['Consulta', 'Revisión', 'Certificado médico', 'Curación', 'Ingreso', 'Urgencia', 'Interconsulta', 'Asesoría presupuesto', 'Otro'];
+const TIPOS_DOC = ['indicaciones', 'laboratorio', 'imagen', 'interconsulta', 'historia'];
+const FOLIO_INICIAL = Math.max(1, Number(process.env.FOLIO_INICIAL || 1));
+
+app.post('/api/pacientes/:id/atenciones', auth, rol('medico'), pacienteOk, (req, res) => {
+  const b = req.body || {};
+  const tipo = TIPOS_ATENCION.includes(b.tipo) ? b.tipo : null;
+  if (!tipo) return err(res, 400, 'Elige el tipo de atención');
+  const sv = b.signos || {};
+  const signos = { ta: txt(sv.ta, 9), fc: txt(sv.fc, 4), fr: txt(sv.fr, 4), temp: txt(sv.temp, 5), sat: txt(sv.sat, 4), peso: txt(sv.peso, 6), talla: txt(sv.talla, 6) };
+  if (signos.ta && !/^\d{2,3}\/\d{2,3}$/.test(signos.ta)) return err(res, 400, 'Tensión arterial en formato 120/80');
+  const r = db.transaction(() => {
+    const folio = Math.max(FOLIO_INICIAL - 1, db.prepare('SELECT MAX(folio) m FROM atenciones').get().m || 0) + 1;
+    const f = ahora(), dx = txt(b.diagnostico, 300), cama = txt(b.cama, 20) ?? req.pac.cama;
+    const sello = sha([folio, req.pac.id, req.user.id, tipo, dx, cama, JSON.stringify(signos), f].join('|'));
+    const id = Number(db.prepare('INSERT INTO atenciones (folio, paciente_id, medico_id, tipo, diagnostico, cama, signos, fecha, sello) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(folio, req.pac.id, req.user.id, tipo, dx, cama, JSON.stringify(signos), f, sello).lastInsertRowid);
+    // Los signos capturados también quedan en el historial de signos vitales.
+    const n = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    if (signos.ta || signos.fc || signos.temp || signos.sat)
+      db.prepare('INSERT INTO signos (paciente_id, registro_id, fecha, ta, fc, fr, temp, sat, peso, talla, observaciones) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(req.pac.id, req.user.id, f, signos.ta, n(signos.fc), n(signos.fr), n(signos.temp), n(signos.sat), n(signos.peso), n(signos.talla), `Folio ${folio}`);
+    return { id, folio };
+  })();
+  log(req, 'Abrió atención', req.pac.id, `Folio ${r.folio} · ${tipo}`);
+  res.json(r);
+});
+
+app.post('/api/atenciones/:aid/documentos', auth, rol('medico'), async (req, res) => {
+  const a = db.prepare('SELECT * FROM atenciones WHERE id = ?').get(Number(req.params.aid));
+  if (!a) return err(res, 404, 'Atención no encontrada');
+  if (a.medico_id !== req.user.id) return err(res, 403, 'Solo el médico de la atención puede emitir sus formatos');
+  const tipo = req.body?.tipo;
+  if (!TIPOS_DOC.includes(tipo)) return err(res, 400, 'Tipo de formato no válido');
+  const datos = req.body?.datos;
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return err(res, 400, 'Formato vacío');
+  const json = JSON.stringify({ ...datos, medico: perfil(req.user) });
+  if (json.length > 60000) return err(res, 400, 'El formato es demasiado largo');
+  if (!(await confirmaPassword(req, res))) return;
+  const f = ahora();
+  const id = Number(db.prepare('INSERT INTO documentos (atencion_id, tipo, medico_id, datos, fecha, sello) VALUES (?,?,?,?,?,?)')
+    .run(a.id, tipo, req.user.id, json, f, sha([a.sello, tipo, req.user.id, json, f].join('|'))).lastInsertRowid);
+  log(req, 'Emitió formato', a.paciente_id, `${tipo} · folio ${a.folio}`);
+  res.json({ id });
+});
+
 // ---------- inicio del médico y citas ----------
 const FH = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 app.get('/api/inicio', auth, rol('medico'), (req, res) => {
@@ -492,7 +557,10 @@ app.get('/api/inicio', auth, rol('medico'), (req, res) => {
     FROM citas c JOIN pacientes p ON p.id = c.paciente_id
     WHERE c.medico_id = ? AND c.estado = 'Programada' AND c.fecha_hora >= ? ORDER BY c.fecha_hora LIMIT 60`).all(me, `${hoy}T00:00`);
   const urgencias = db.prepare("SELECT COUNT(*) n FROM pacientes WHERE area = 'Urgencias'").get().n;
-  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length });
+  const por_tipo = db.prepare('SELECT tipo, COUNT(*) n FROM atenciones WHERE medico_id = ? GROUP BY tipo ORDER BY n DESC').all(me);
+  const ultimas = db.prepare(`SELECT a.folio, a.tipo, a.fecha, a.paciente_id, p.nombre, p.apellidos FROM atenciones a JOIN pacientes p ON p.id = a.paciente_id
+    WHERE a.medico_id = ? ORDER BY a.folio DESC LIMIT 10`).all(me);
+  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length, por_tipo, ultimas });
 });
 
 app.post('/api/citas', auth, rol('medico', 'recepcion'), (req, res) => {

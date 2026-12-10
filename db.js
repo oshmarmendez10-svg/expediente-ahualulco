@@ -177,10 +177,44 @@ CREATE TABLE IF NOT EXISTS citas (
   creada TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS ix_citas_med ON citas(medico_id, fecha_hora);
+CREATE TABLE IF NOT EXISTS atenciones (
+  id INTEGER PRIMARY KEY,
+  folio INTEGER UNIQUE NOT NULL,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  medico_id INTEGER NOT NULL REFERENCES usuarios(id),
+  tipo TEXT NOT NULL,
+  diagnostico TEXT,
+  cama TEXT,
+  signos TEXT,
+  fecha TEXT NOT NULL,
+  sello TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documentos (
+  id INTEGER PRIMARY KEY,
+  atencion_id INTEGER NOT NULL REFERENCES atenciones(id),
+  tipo TEXT NOT NULL CHECK (tipo IN ('indicaciones','laboratorio','imagen','interconsulta','historia')),
+  medico_id INTEGER NOT NULL REFERENCES usuarios(id),
+  datos TEXT NOT NULL,
+  fecha TEXT NOT NULL,
+  sello TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS atencion_fija BEFORE UPDATE ON atenciones BEGIN SELECT RAISE(ABORT, 'Atención inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS atencion_sin_borrar BEFORE DELETE ON atenciones BEGIN SELECT RAISE(ABORT, 'Atención inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS documento_fijo BEFORE UPDATE ON documentos BEGIN SELECT RAISE(ABORT, 'Documento firmado inalterable'); END;
+CREATE TRIGGER IF NOT EXISTS documento_sin_borrar BEFORE DELETE ON documentos BEGIN SELECT RAISE(ABORT, 'Documento firmado inalterable'); END;
+CREATE INDEX IF NOT EXISTS ix_aten_pac ON atenciones(paciente_id);
+CREATE INDEX IF NOT EXISTS ix_aten_med ON atenciones(medico_id, fecha);
+CREATE INDEX IF NOT EXISTS ix_doc_aten ON documentos(atencion_id);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);
 `);
+
+// Datos profesionales del médico que salen en los formatos impresos (se agregan también a bases ya creadas).
+{
+  const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);
+  for (const c of ['profesion', 'universidad', 'reg_ssa', 'telefono', 'domicilio', 'correo']) if (!cols.includes(c)) db.exec(`ALTER TABLE usuarios ADD COLUMN ${c} TEXT`);
+}
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
