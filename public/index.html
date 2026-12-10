@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=7">
+<link rel="stylesheet" href="/styles.css?v=8">
 </head>
 <body>
 
@@ -19,7 +19,11 @@
     <div class="pl1"><div class="ph1"></div><div class="ring"></div><div class="ring b"></div></div>
     <div class="pr"><div class="pchips"><span>24H</span><span>SLP</span><span class="m" aria-hidden="true">☰</span></div></div>
     <img class="pcl" src="/img/logo.png" alt="Logotipo Hospital de Especialidades Médicas Ahualulco">
-    <img class="per" src="/img/persona.webp" alt="">
+    <div class="blob" aria-hidden="true"></div>
+    <div class="anillo" aria-hidden="true"><svg viewBox="0 0 400 400"><defs><path id="circ" d="M200,200 m-165,0 a165,165 0 1,1 330,0 a165,165 0 1,1 -330,0"/></defs><text><textPath href="#circ">HOSPITAL DE ESPECIALIDADES MÉDICAS · AHUALULCO · URGENCIAS 24 HORAS · </textPath></text></svg></div>
+    <canvas class="c3d atras" id="c3dAtras" aria-hidden="true"></canvas>
+    <img class="per" src="/img/doctor.webp" alt="">
+    <canvas class="c3d frente" id="c3dFrente" aria-hidden="true"></canvas>
     <div class="ptx">
       <h1 id="pTitulo"><span class="pre">Hospital de Especialidades Médicas</span>Ahualulco</h1>
       <p>Expediente clínico electrónico para todas las especialidades del hospital.</p>
@@ -73,6 +77,7 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <div id="print" aria-hidden="true"></div>
-<script src="/app.js?v=7"></script>
+<script src="/app.js?v=8"></script>
+<script type="module" src="/portada3d.js?v=1"></script>
 </body>
 </html>
