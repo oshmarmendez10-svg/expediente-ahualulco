@@ -527,3 +527,9 @@ body.sinscroll{overflow:hidden}
 .rxlista .rxitem+.rxitem label input{font-size:13.5px;margin-top:0}
 .rxmas{margin-bottom:12px}
 @media(max-width:600px){.rxlista .rxitem+.rxitem label{font-size:11px}.rxlista .rxitem+.rxitem{border-top:1px dashed #d5dee6;padding-top:6px}}
+/* CURP en mayúsculas y antecedentes adicionales */
+input.mayus{text-transform:uppercase}
+.antx{display:grid;grid-template-columns:1fr 140px 30px;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:3px 0}
+.antx input{padding:4px 2px;font-size:14px}
+.antx .rxquitar{width:28px;height:28px}
+[data-antmas]{margin:6px 0 0;font-size:12px;padding:5px 10px}

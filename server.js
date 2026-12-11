@@ -231,18 +231,26 @@ app.get('/api/pacientes', auth, (req, res) => {
   res.json(filas);
 });
 
+const CURP_RE = /^[A-Z][AEIOUX][A-Z]{2}\d{6}[HMX][A-Z]{2}[B-DF-HJ-NP-TV-ZÑ]{3}[A-Z\d]\d$/;
+// Otro paciente con la misma CURP (no se permiten duplicados).
+function curpRepetida(curp, id = 0) {
+  return curp ? db.prepare('SELECT expediente, nombre, apellidos FROM pacientes WHERE curp = ? AND id <> ?').get(curp, id) : null;
+}
+const msgCurp = (o) => `Ya existe un paciente con esa CURP: registro ${o.expediente} (${o.nombre} ${o.apellidos}). Búscalo por su número de registro.`;
 function datosPaciente(b, parcial) {
   const d = {
     nombre: txt(b.nombre, 80), apellidos: txt(b.apellidos, 120), nacimiento: txt(b.nacimiento, 10), sexo: txt(b.sexo, 1),
     curp: txt(b.curp, 18)?.toUpperCase() ?? null, telefono: txt(b.telefono, 30), direccion: txt(b.direccion, 300),
     contacto_emergencia: txt(b.contacto_emergencia, 200), sangre: txt(b.sangre, 4),
-    area: txt(b.area, 40) || 'Consulta externa', cama: txt(b.cama, 20), especialidad: txt(b.especialidad, 60),
+    area: txt(b.area, 40) || 'Consulta externa', cama: txt(b.cama, 20), especialidad: txt(b.especialidad, 80),
     tratante_id: b.tratante_id ? Number(b.tratante_id) : null,
     consentimiento_privacidad: b.consentimiento_privacidad ? 1 : 0,
   };
   if (!parcial) {
     if (!d.nombre || !d.apellidos || !d.nacimiento || !['F', 'M', 'X'].includes(d.sexo)) return { error: 'Nombre, apellidos, fecha de nacimiento y sexo son obligatorios' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.nacimiento)) return { error: 'Fecha de nacimiento no válida' };
+    if (!d.curp) return { error: 'La CURP es obligatoria: identifica a cada paciente' };
+    if (!CURP_RE.test(d.curp)) return { error: 'La CURP no es válida: deben ser 18 caracteres (ej. PEGL850101HSPRRS09)' };
   }
   if (!AREAS.includes(d.area)) return { error: 'Área no válida' };
   if (!d.consentimiento_privacidad) return { error: 'Falta registrar que el paciente aceptó el aviso de privacidad' };
@@ -253,22 +261,26 @@ app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req,
   const { d, error } = datosPaciente(req.body || {});
   if (error) return err(res, 400, error);
   if (req.user.rol === 'medico' && !d.tratante_id) d.tratante_id = req.user.id;
+  const rep = curpRepetida(d.curp);
+  if (rep) return err(res, 409, msgCurp(rep));
   const crear = db.transaction(() => {
+    const n = db.prepare("SELECT COALESCE(MAX(CAST(expediente AS INTEGER)), 0) + 1 AS n FROM pacientes WHERE expediente GLOB '[0-9][0-9][0-9][0-9][0-9]*'").get().n;
+    const exp = String(n).padStart(5, '0');
     const r = db.prepare(`INSERT INTO pacientes (expediente, nombre, apellidos, nacimiento, sexo, curp, telefono, direccion, contacto_emergencia, sangre, area, cama, especialidad, tratante_id, consentimiento_privacidad)
       VALUES (@exp, @nombre, @apellidos, @nacimiento, @sexo, @curp, @telefono, @direccion, @contacto_emergencia, @sangre, @area, @cama, @especialidad, @tratante_id, @consentimiento_privacidad)`)
-      .run({ ...d, exp: 'TMP-' + crypto.randomUUID() });
-    const exp = `HA-${new Date().getFullYear()}-${String(r.lastInsertRowid).padStart(5, '0')}`;
-    db.prepare('UPDATE pacientes SET expediente = ? WHERE id = ?').run(exp, r.lastInsertRowid);
+      .run({ ...d, exp });
     return { id: Number(r.lastInsertRowid), expediente: exp };
   });
   const p = crear();
-  log(req, 'Creó expediente', p.id, p.expediente);
+  log(req, 'Creó expediente', p.id, 'Registro ' + p.expediente);
   res.json(p);
 });
 
 app.put('/api/pacientes/:id', auth, rol('medico', 'recepcion', 'enfermeria'), pacienteOk, escritura, (req, res) => {
   const { d, error } = datosPaciente({ ...req.pac, ...req.body, consentimiento_privacidad: req.body?.consentimiento_privacidad ?? req.pac.consentimiento_privacidad }, false);
   if (error) return err(res, 400, error);
+  const rep = curpRepetida(d.curp, req.pac.id);
+  if (rep) return err(res, 409, msgCurp(rep));
   db.prepare(`UPDATE pacientes SET nombre=@nombre, apellidos=@apellidos, nacimiento=@nacimiento, sexo=@sexo, curp=@curp, telefono=@telefono,
     direccion=@direccion, contacto_emergencia=@contacto_emergencia, sangre=@sangre, area=@area, cama=@cama, especialidad=@especialidad,
     tratante_id=@tratante_id, consentimiento_privacidad=@consentimiento_privacidad, actualizado=@act WHERE id=@id`)

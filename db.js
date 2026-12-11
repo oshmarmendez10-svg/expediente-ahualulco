@@ -231,6 +231,22 @@ CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);
   for (const c of ['profesion', 'universidad', 'reg_ssa', 'telefono', 'domicilio', 'correo', 'cedula_esp']) if (!cols.includes(c)) db.exec(`ALTER TABLE usuarios ADD COLUMN ${c} TEXT`);
 }
 
+// Número de registro del paciente: 00001, 00002… sin repetirse. Los expedientes con el formato anterior
+// (HA-AAAA-NNNNN) se renumeran en el orden en que se crearon. La CURP no puede repetirse entre pacientes.
+{
+  const viejos = db.prepare("SELECT id FROM pacientes WHERE NOT (expediente GLOB '[0-9][0-9][0-9][0-9][0-9]*') ORDER BY id").all();
+  if (viejos.length) {
+    db.transaction(() => {
+      let n = db.prepare("SELECT COALESCE(MAX(CAST(expediente AS INTEGER)), 0) AS n FROM pacientes WHERE expediente GLOB '[0-9][0-9][0-9][0-9][0-9]*'").get().n;
+      const up = db.prepare('UPDATE pacientes SET expediente = ? WHERE id = ?');
+      for (const v of viejos) up.run(String(++n).padStart(5, '0'), v.id);
+    })();
+  }
+  db.prepare("UPDATE pacientes SET curp = NULL WHERE curp IS NOT NULL AND TRIM(curp) = ''").run();
+  try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_pac_curp ON pacientes(curp) WHERE curp IS NOT NULL"); }
+  catch (e) { console.warn('Hay CURP repetidas en pacientes ya registrados; el servidor seguirá rechazando nuevas repeticiones.', e.message); }
+}
+
 // Bases creadas antes: la tabla de documentos tenía una lista fija de tipos. Se reconstruye sin esa restricción
 // (los tipos válidos los controla el servidor). DROP TABLE no dispara los triggers, así que la copia es íntegra.
 {

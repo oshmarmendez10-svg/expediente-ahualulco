@@ -163,7 +163,7 @@ function pintarLista() {
   $('#pl').innerHTML = lista.length ? lista.map((p, i) => {
     const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
     return `<li><button data-pid="${p.id}" aria-current="${p.id === cur}"><span class="tn">${String(i + 1).padStart(2, '0')}</span>
-      <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${e.v} ${e.u} · ${esc(p.expediente)}</small>
+      <b>${esc(p.nombre)} ${esc(p.apellidos)}</b><small>${e.v} ${e.u} · Reg. ${esc(p.expediente)}</small>
       <span><span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · ' + esc(p.cama) : ''}</span>${p.n_alergias ? ' <span class="tag alg-dot">· Alergias</span>' : ''}</span>
       ${me.rol === 'medico' && vistaLista === 'todos' ? `<small class="${p.tratante_id && p.tratante_id !== me.id ? 'ajeno' : ''}">${p.tratante_id === me.id ? 'Mi paciente' : p.tratante ? esc(p.tratante) + ' · solo consulta' : 'Sin tratante'}</small>` : ''}</button></li>`;
   }).join('') : ($('#q').value || $('#area').value ? '<li class="empty">Sin resultados.</li>' : me?.rol === 'medico' && vistaLista === 'mios' ? '<li class="empty">No tienes pacientes asignados. Registra uno con + Paciente o revisa Todos los pacientes.</li>' : '<li class="empty">Aún no hay pacientes. Regístralos con + Paciente.</li>');
@@ -175,7 +175,7 @@ function pintarFull() {
   const filas = lista.filter((p) => !t || [p.nombre, p.apellidos, p.expediente, p.tratante, p.area, p.especialidad, p.dx].join(' ').toLowerCase().includes(t));
   $('#tfBody').innerHTML = filas.length ? filas.map((p, i) => {
     const e = edad(p.nacimiento), mio = p.tratante_id === me.id;
-    return `<tr data-pid="${p.id}" tabindex="0"><td class="n">${i + 1}</td><td><b>${esc(p.apellidos)} ${esc(p.nombre)}</b><small>${esc(p.expediente)}</small></td>
+    return `<tr data-pid="${p.id}" tabindex="0"><td class="n">${i + 1}</td><td><b>${esc(p.apellidos)} ${esc(p.nombre)}</b><small>Reg. ${esc(p.expediente)}</small></td>
       <td>${e.v} ${e.u}${p.sexo ? ' · ' + esc(p.sexo) : ''}</td><td><span class="tag ${p.area === 'Urgencias' || p.area === 'Terapia intensiva' ? 'u' : ''}">${esc(p.area)}</span>${p.cama ? `<small>Cama ${esc(p.cama)}</small>` : ''}</td>
       <td>${esc(p.especialidad || '—')}</td><td class="${mio ? 'mio' : ''}">${mio ? 'Mi paciente' : esc(p.tratante || 'Sin tratante')}</td>
       <td class="dx">${esc(p.dx || '—')}</td><td>${p.n_alergias ? '<span class="tag alg-dot">Sí</span>' : '—'}</td><td>${p.ultima_nota ? fecha(p.ultima_nota) : '—'}</td></tr>`;
@@ -187,8 +187,8 @@ async function abrirFull() {
   await cargarLista();
   const f = $('#todosFull');
   f.innerHTML = `<div class="tfhead"><div><h2>Todos los pacientes</h2><p class="mut"><span id="tfCuenta"></span> · solo consulta: los de otros médicos no se pueden editar.</p></div>
-    <input id="tfQ" placeholder="Buscar por nombre, expediente, médico, área o diagnóstico" value="${esc(fullQ)}"><button type="button" class="btn" data-tfcerrar>Cerrar ✕</button></div>
-    <div class="tfwrap"><table class="tftabla"><thead><tr><th>#</th><th>Paciente</th><th>Edad</th><th>Área</th><th>Especialidad</th><th>Médico tratante</th><th>Diagnósticos activos</th><th>Alergias</th><th>Última nota</th></tr></thead><tbody id="tfBody"></tbody></table></div>`;
+    <input id="tfQ" placeholder="Buscar por registro, nombre, médico, área o diagnóstico" value="${esc(fullQ)}"><button type="button" class="btn" data-tfcerrar>Cerrar ✕</button></div>
+    <div class="tfwrap"><table class="tftabla"><thead><tr><th>#</th><th>Paciente · registro</th><th>Edad</th><th>Área</th><th>Especialidad</th><th>Médico tratante</th><th>Diagnósticos activos</th><th>Alergias</th><th>Última nota</th></tr></thead><tbody id="tfBody"></tbody></table></div>`;
   f.hidden = false; document.body.classList.add('sinscroll'); pintarFull(); $('#tfQ').focus();
 }
 function cerrarFull() { $('#todosFull').hidden = true; document.body.classList.remove('sinscroll'); }
@@ -229,7 +229,7 @@ function render() {
     : p.alergias.length ? `<div class="alg">Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
     : '<div class="alg none">Sin alergias registradas</div>';
   $('#view').innerHTML = `<section class="ph"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
-    <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Expediente <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
+    <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
     ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
@@ -346,10 +346,10 @@ const rxFila = () => `<div class="rxitem"><label>Medicamento<input name="medicam
 function camposPaciente(p = {}) {
   return `<div class="fgrid"><label>Nombre(s)<input name="nombre" required value="${esc(p.nombre || '')}"></label><label>Apellidos<input name="apellidos" required value="${esc(p.apellidos || '')}"></label>
     <label>Fecha de nacimiento<input type="date" name="nacimiento" required value="${esc(p.nacimiento || '')}"></label><label>Sexo<select name="sexo" required>${opts([['', '—'], ['F', 'Femenino'], ['M', 'Masculino'], ['X', 'Otro']], p.sexo)}</select></label>
-    <label>CURP<input name="curp" maxlength="18" value="${esc(p.curp || '')}"></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
+    <label>CURP<input name="curp" class="mayus" required minlength="18" maxlength="18" pattern="[A-Za-z]{4}[0-9]{6}[HMXhmx][A-Za-zÑñ]{5}[A-Za-z0-9][0-9]" title="18 caracteres, ej. PEGL850101HSPRRS09" autocomplete="off" value="${esc(p.curp || '')}"></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
     <label>Teléfono<input name="telefono" value="${esc(p.telefono || '')}"></label><label>Contacto de emergencia<input name="contacto_emergencia" value="${esc(p.contacto_emergencia || '')}"></label>
     <label>Área<select name="area">${opts(AREAS, p.area || 'Consulta externa')}</select></label><label>Cama<input name="cama" value="${esc(p.cama || '')}"></label>
-    <label>Especialidad<select name="especialidad">${opts(['', ...ESPECIALIDADES], p.especialidad)}</select></label>
+    <label>Especialidad<input name="especialidad" list="listaEsp" maxlength="80" autocomplete="off" placeholder="Elige de la lista o escribe otra" value="${esc(p.especialidad || '')}"><datalist id="listaEsp">${ESPECIALIDADES.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
     <label>Médico tratante<select name="tratante_id">${opts([['', 'Sin asignar'], ...medicos.map((m) => [m.id, `${m.nombre} · ${m.especialidad || ''}`])], p.tratante_id)}</select></label></div>
     <label>Domicilio<input name="direccion" value="${esc(p.direccion || '')}"></label>
     <label class="chk"><input type="checkbox" name="consentimiento_privacidad" ${p.consentimiento_privacidad ? 'checked' : ''}> El paciente o su representante recibió y aceptó el aviso de privacidad</label>`;
@@ -360,7 +360,7 @@ async function formPaciente(desdeInicio) {
   if (!medicos.length) medicos = await api('/api/medicos').catch(() => []);
   openDlg(`<h3>Nuevo paciente</h3>${camposPaciente({ area: $('#area').value || 'Consulta externa' })}`, async (f) => {
     const r = await api('/api/pacientes', { method: 'POST', body: datosForm(f) });
-    toast(`Expediente ${r.expediente} creado`); $('#q').value = ''; await cargarLista();
+    toast(`Paciente registrado con el número ${r.expediente}`); $('#q').value = ''; await cargarLista();
     if (desdeInicio) return vistaInicio();
     tab = 'res'; abrir(r.id);
   }, { ok: 'Crear expediente' });
@@ -395,7 +395,7 @@ const etiquetaDia = (f) => {
   return new Date(y, mo - 1, d).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const hora12 = (hm) => { const [h, m] = hm.split(':').map(Number); return { t: `${(h % 12) || 12}:${pad2(m)}`, ap: h < 12 ? 'a. m.' : 'p. m.' }; };
-const nombreP = (p) => `${p.apellidos}, ${p.nombre} · ${p.expediente}`;
+const nombreP = (p) => `${p.apellidos}, ${p.nombre} · Reg. ${p.expediente}`;
 
 function formCitaHtml(pac) {
   const d = new Date(); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
@@ -457,7 +457,7 @@ async function vistaInicio() {
     </div>
     <section class="box" id="bMis"><h3>Mis pacientes <span class="tag">Soy su médico tratante</span></h3>
       ${d.mis_pacientes.length ? `<div class="mispac">${d.mis_pacientes.map((p) => { const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
-        return `<button class="pcard" data-ini="abrir" data-pid="${p.id}"><b>${esc(p.nombre)} ${esc(p.apellidos)}</b><span class="mut">${e.v} ${e.u} · ${esc(p.expediente)}</span>
+        return `<button class="pcard" data-ini="abrir" data-pid="${p.id}"><b>${esc(p.nombre)} ${esc(p.apellidos)}</b><span class="mut">${e.v} ${e.u} · Reg. ${esc(p.expediente)}</span>
         <span class="tag ${crit ? 'u' : ''}">${esc(p.area)}${p.cama ? ' · cama ' + esc(p.cama) : ''}${p.n_alergias ? ' · ⚠ alergias' : ''}</span>
         <span class="mut">${p.ultima_nota ? 'Última nota: ' + fecha(p.ultima_nota) : 'Sin notas firmadas'}</span></button>`; }).join('')}</div>`
         : '<p class="empty">Todavía no tienes pacientes asignados. Cuando seas médico tratante de alguien, aparecerá aquí.</p>'}</section>
@@ -579,7 +579,7 @@ function imprimir(r) {
   const p = ch;
   $('#print').innerHTML = `<div class="rh"><div><b>${esc(hospital)}</b><br>Receta médica #${r.id}</div><img src="/img/logo.png" alt=""></div>
     <p><b>Médico:</b> ${esc(r.medico)} · ${esc(r.especialidad || '')} · Cédula profesional ${esc(r.cedula || '—')}</p>
-    <p><b>Paciente:</b> ${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u} · Expediente ${esc(p.expediente)}<br>
+    <p><b>Paciente:</b> ${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u} · Registro ${esc(p.expediente)}<br>
     <b>Fecha:</b> ${fecha(r.fecha)}<br><b>Alergias:</b> ${p.alergias.map((a) => esc(a.sustancia)).join(', ') || 'Negadas'}<br><b>Diagnóstico:</b> ${esc(r.diagnostico || '—')}</p>
     <ol>${r.items.map((i) => `<li><b>${esc(i.medicamento)}</b>: ${esc(i.dosis)}${i.duracion ? '. Duración: ' + esc(i.duracion) : ''}</li>`).join('')}</ol>
     ${r.indicaciones ? `<p><b>Indicaciones:</b> ${esc(r.indicaciones)}</p>` : ''}<div class="firma-linea">${esc(r.medico)}</div><p class="sello">Sello digital ${esc(r.sello)}</p>`;
@@ -692,6 +692,13 @@ function contexto(p, a) {
   return c;
 }
 const faltanDatos = () => ['cedula', 'domicilio', 'universidad'].filter((k) => !me[k]);
+// Antecedente adicional escrito por el médico (nombre libre + NO/SÍ y detalle).
+const antExtra = (pre, o = { n: '', v: '' }) => `<div class="ant antx"><input name="${pre}x_n" value="${esc(o.n)}" placeholder="Otro antecedente" aria-label="Nombre del antecedente"><input name="${pre}x_v" value="${esc(o.v || 'NO')}" aria-label="NO o SÍ y el detalle"><button type="button" class="rxquitar" data-antquitar title="Quitar">✕</button></div>`;
+document.addEventListener('click', (e) => {
+  const mas = e.target.closest('[data-antmas]');
+  if (mas) { const c = mas.previousElementSibling; c.insertAdjacentHTML('beforeend', antExtra(mas.dataset.antmas)); c.lastElementChild.querySelector('input').focus(); return; }
+  const q = e.target.closest('[data-antquitar]'); if (q) q.closest('.antx').remove();
+});
 function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   if (faltanDatos().length) return `<div class="card"><h3>Faltan tus datos para formatos</h3><p>Para emitir formatos con validez, el encabezado debe llevar tu cédula profesional, la institución que expidió tu título y el domicilio del consultorio.</p>
     <div class="row"><button class="btn" data-fmt="perfil">Capturar mis datos</button><button type="button" data-fmt="cancel">Regresar</button></div></div>`;
@@ -722,16 +729,19 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   if (t === 'interconsulta') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('consultante', 'Servicio consultante', me.especialidad || '')}${campo('interconsultado', 'Servicio interconsultado', cx.interconsultado || '')}</div>
     ${area('motivo', 'Motivo de la interconsulta', cx.motivo || '')}${area('resumen', 'Resumen del caso clínico', cx.resumen || 'Seguimiento médico')}${area('medicamentos', 'Medicamentos', meds.map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales', cx.dieta ? 'Dieta: ' + cx.dieta : '')}`;
   if (t === 'historia') {
-    const fila = (pre, lista, val = {}) => lista.map((x, i) => `<label class="ant">${esc(x)}<input name="${pre}${i}" value="${esc(val[pre + i] ?? 'NO')}"></label>`).join('');
-    cuerpo = `${dx}<h4>Ficha de identificación y hábitos</h4><div class="fgrid">${campo('nacimiento', 'Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '')}${campo('civil', 'Estado civil', hc.civil)}${campo('escolaridad', 'Escolaridad', hc.escolaridad)}${campo('ocupacion', 'Ocupación', hc.ocupacion)}
+    const fila = (pre, lista, val = {}) => lista.map((x, i) => `<label class="ant">${esc(x)}<input name="${pre}${i}" value="${esc(val[pre + i] ?? 'NO')}"></label>`).join('')
+      + `<div class="antextra" data-pre="${pre}">${(val[pre + '_extra'] || []).map((o) => antExtra(pre, o)).join('')}</div><button type="button" class="rxmas" data-antmas="${pre}">+ Agregar antecedente</button>`;
+    cuerpo = `${campo('motivo', 'Motivo de consulta', '')}
+      <h4>Padecimiento actual</h4>${area('padecimiento', 'Inicio, evolución y estado actual', cx.resumen || '')}
+      <h4>Ficha de identificación y hábitos</h4><div class="fgrid">${campo('nacimiento', 'Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '')}${campo('civil', 'Estado civil', hc.civil)}${campo('escolaridad', 'Escolaridad', hc.escolaridad)}${campo('ocupacion', 'Ocupación', hc.ocupacion)}
       ${campo('procedencia', 'Procedencia', hc.procedencia)}${campo('telefono', 'Teléfono', p.telefono || '')}${campo('tabaquismo', 'Tabaquismo', hc.tabaquismo || 'Negativo')}${campo('alcoholismo', 'Alcoholismo', hc.alcoholismo || 'Negativo')}${campo('actividad', 'Actividad física', hc.actividad || '')}${campo('alergias', 'Alergias', cx.alergias || (p.alergias.length ? alergiasTxt(p) : 'No'))}</div>
       <h4>Antecedentes · escribe NO o SÍ y el detalle</h4><div class="grid2"><div><b class="mut">Heredofamiliares</b>${fila('h', HEREDO, hc)}</div><div><b class="mut">Personales patológicos</b>${fila('pp', PATOL, hc)}</div></div>
       <div class="fgrid">${campo('quirurgicos', 'Quirúrgicos', hc.quirurgicos || 'NO')}${campo('traumaticos', 'Traumáticos', hc.traumaticos || 'NO')}${campo('transfusiones', 'Transfusiones', hc.transfusiones || 'NO')}</div>
-      ${area('padecimiento', 'Padecimiento actual · motivo de consulta y evolución', cx.resumen || 'Seguimiento médico')}
       ${area('interrogatorio', 'Interrogatorio por aparatos y sistemas', INTERROGATORIO_STD)}
       <h4>Reverso</h4>${svCampos(s)}${area('exploracion', 'Exploración física', cx.exploracion || EXPLORACION_STD)}
       ${area('estudios', 'Estudios solicitados', cx.estudios || '')}${area('pendientes', 'Pendientes y plan', cx.pendientes || '')}
-      ${area('tratamiento', 'Tratamiento (un medicamento por renglón)', medsTexto(meds))}${area('reservado', 'Reservado a respuesta a tratamiento')}`;
+      ${area('tratamiento', 'Tratamiento (un medicamento por renglón)', medsTexto(meds))}${area('reservado', 'Reservado a respuesta a tratamiento')}
+      <h4>Diagnóstico</h4>${dx}`;
   }
   return `<form class="card fdoc" data-form="${aSuelta ? 'docsuelto' : 'doc'}" data-tipo="${t}"><h3>${esc(FORMATOS[t])} ${aSuelta ? '' : `<span class="tag">Folio ${a.folio}</span>`}</h3>
     <p class="mut">${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u}. Al firmar, el formato queda guardado sin cambios y se abre para imprimir.</p>
@@ -749,6 +759,8 @@ function datosDoc(t, f) {
   if (t === 'imagen') Object.assign(d, { estudios: [1, 2, 3, 4].map((n) => ({ e: g('est' + n), i: g('ind' + n) })), cuadro: g('cuadro') });
   if (t === 'interconsulta') Object.assign(d, { signos: leerSv(f), cama: g('cama'), consultante: g('consultante'), interconsultado: g('interconsultado'), motivo: g('motivo'), resumen: g('resumen'), medicamentos: g('medicamentos'), medidas: g('medidas') });
   if (t === 'historia') {
+    d.motivo = g('motivo');
+    for (const pre of ['h', 'pp']) { const ns = f.getAll(pre + 'x_n'), vs = f.getAll(pre + 'x_v'); d[pre + '_extra'] = ns.map((n, i) => ({ n: n.trim(), v: (vs[i] || '').trim() })).filter((o) => o.n); }
     for (const k of ['nacimiento', 'civil', 'escolaridad', 'ocupacion', 'procedencia', 'telefono', 'tabaquismo', 'alcoholismo', 'actividad', 'alergias', 'quirurgicos', 'traumaticos', 'transfusiones', 'padecimiento', 'interrogatorio', 'exploracion', 'estudios', 'pendientes', 'reservado']) d[k] = g(k);
     HEREDO.forEach((x, i) => { d['h' + i] = g('h' + i); }); PATOL.forEach((x, i) => { d['pp' + i] = g('pp' + i); });
     d.signos = leerSv(f); d.tratamiento = g('tratamiento').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -825,18 +837,23 @@ function hojaDoc(p, a, doc) {
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Serv. consultante', up(d.consultante))}${celda('Serv. interconsultado', up(d.interconsultado))}</div>
     ${caja('Motivo de la interconsulta', d.motivo, 'med')}${caja('Resumen del caso clínico', d.resumen, 'alto')}${caja('Medicamentos', String(d.medicamentos || '').toUpperCase(), 'med')}${caja('Medidas generales', d.medidas, 'med')}${firma(m)}${pie(m)}</section>`;
   if (t === 'historia') {
-    const ant = (pre, lista) => lista.map((x, i) => `<div class="ar"><span>${esc(x)}</span><b>${up(d[pre + i])}</b></div>`).join('');
-    return `<section class="hoja pg">${cab()}${banda('HISTORIA CLÍNICA · FRENTE')}<div class="st">Ficha de identificación y hábitos</div>
+    const ant = (pre, lista) => lista.map((x, i) => `<div class="ar"><span>${esc(x)}</span><b>${up(d[pre + i])}</b></div>`).join('')
+      + (d[pre + '_extra'] || []).map((o) => `<div class="ar"><span>${esc(o.n)}</span><b>${up(o.v)}</b></div>`).join('');
+    const cabHc = () => encabezado(m) + filaPaciente(p, a, d);
+    return `<section class="hoja pg">${cabHc()}${banda('HISTORIA CLÍNICA · FRENTE')}
+      ${d.motivo !== undefined ? caja('Motivo de consulta', String(d.motivo || '').toUpperCase(), 'az') : ''}
+      <div class="st">Padecimiento actual</div>${caja('Inicio, evolución y estado actual', String(d.padecimiento || '').toUpperCase(), 'med')}
+      <div class="st">Ficha de identificación y hábitos</div>
       <div class="gr g4">${celda('Fecha de nacimiento', esc(d.nacimiento), 'c')}${celda('Estado civil', up(d.civil), 'c')}${celda('Escolaridad', up(d.escolaridad), 'c')}${celda('Ocupación', up(d.ocupacion), 'c')}</div>
       <div class="gr g6b">${celda('Procedencia', up(d.procedencia), 'c')}${celda('Teléfono', esc(d.telefono), 'c')}${celda('Tabaquismo', up(d.tabaquismo), 'c az')}${celda('Alcoholismo', up(d.alcoholismo), 'c az')}${celda('Act. física', up(d.actividad), 'c az')}${celda('Alergias', up(d.alergias), 'c az')}</div>
       <div class="st">Antecedentes</div><div class="ant2"><div><h5>HEREDOFAMILIARES</h5>${ant('h', HEREDO)}</div><div><h5>PERSONALES PATOLÓGICOS</h5>${ant('pp', PATOL)}</div></div>
       <div class="gr g3">${celda('Quirúrgicos', up(d.quirurgicos), 'c')}${celda('Traumáticos', up(d.traumaticos), 'c')}${celda('Transfusiones', up(d.transfusiones), 'c')}</div>
-      <div class="st">Padecimiento actual</div>${caja('Motivo de consulta y evolución', String(d.padecimiento || '').toUpperCase(), 'med')}
       <div class="st">Interrogatorio por aparatos y sistemas</div>${caja('Interrogatorio', d.interrogatorio, 'alto az')}${pie(m)}</section>
-      <section class="hoja">${cab()}${banda('HISTORIA CLÍNICA · REVERSO')}<div class="st">Signos vitales</div>${svFila(d.signos)}
+      <section class="hoja">${cabHc()}${banda('HISTORIA CLÍNICA · REVERSO')}<div class="st">Signos vitales</div>${svFila(d.signos)}
       <div class="st">Exploración física</div>${caja('Exploración', d.exploracion, 'alto az')}
       <div class="st">Estudios y plan</div>${caja('Estudios solicitados', d.estudios, 'med az')}${caja('Pendientes y plan', d.pendientes, 'alto')}
-      <div class="st">Tratamiento</div>${renglones(d.tratamiento.map((x, i) => `${i + 1}.&nbsp; ${up(x)}`), 5)}${caja('Reservado a respuesta a tratamiento', d.reservado, 'med')}${firma(m)}${pie(m)}</section>`;
+      <div class="st">Tratamiento</div>${renglones(d.tratamiento.map((x, i) => `${i + 1}.&nbsp; ${up(x)}`), 5)}${caja('Reservado a respuesta a tratamiento', d.reservado, 'med')}
+      <div class="st">Diagnóstico</div>${caja('Diagnóstico', String(d.diagnostico || '').toUpperCase(), 'az')}${firma(m)}${pie(m)}</section>`;
   }
   return '';
 }
@@ -864,7 +881,7 @@ function expedienteHtml(p) {
   const notas = [...p.notas].filter((n) => n.estado === 'firmada').sort((a, b) => ((a.firmada || a.creada) < (b.firmada || b.creada) ? -1 : 1));
   const sec = (t, cuerpo) => `<section class="xs"><h3>${t}</h3>${cuerpo}</section>`;
   return `<header class="xh"><img src="/img/logo.png" alt=""><div><b>${esc(hospital)}</b><span>Expediente clínico completo · impreso ${esc(new Date().toLocaleString('es-MX'))}</span></div></header>
-    ${sec('Ficha de identificación', `<table class="xt">${fila('Nombre', p.nombre + ' ' + p.apellidos)}${fila('Expediente', p.expediente)}${fila('Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') + ` (${e.v} ${e.u})` : '')}${fila('Sexo', sexo)}${fila('CURP', p.curp)}${fila('Grupo sanguíneo', p.sangre)}${fila('Teléfono', p.telefono)}${fila('Domicilio', p.direccion)}${fila('Contacto de emergencia', p.contacto_emergencia)}${fila('Área y cama', p.area + (p.cama ? ' · cama ' + p.cama : ''))}${fila('Médico tratante', p.tratante ? p.tratante + (p.especialidad ? ' · ' + p.especialidad : '') : '')}${fila('Aviso de privacidad', p.consentimiento_privacidad ? 'Aceptado' : 'Pendiente')}</table>`)}
+    ${sec('Ficha de identificación', `<table class="xt">${fila('Nombre', p.nombre + ' ' + p.apellidos)}${fila('Número de registro', p.expediente)}${fila('Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') + ` (${e.v} ${e.u})` : '')}${fila('Sexo', sexo)}${fila('CURP', p.curp)}${fila('Grupo sanguíneo', p.sangre)}${fila('Teléfono', p.telefono)}${fila('Domicilio', p.direccion)}${fila('Contacto de emergencia', p.contacto_emergencia)}${fila('Área y cama', p.area + (p.cama ? ' · cama ' + p.cama : ''))}${fila('Médico tratante', p.tratante ? p.tratante + (p.especialidad ? ' · ' + p.especialidad : '') : '')}${fila('Aviso de privacidad', p.consentimiento_privacidad ? 'Aceptado' : 'Pendiente')}</table>`)}
     ${sec('Alergias', p.alergias.length ? `<ul>${p.alergias.map((a) => `<li><b>${esc(a.sustancia)}</b>${a.reaccion ? ' · ' + esc(a.reaccion) : ''} <span class="mut">(${esc(a.registro)}, ${fecha(a.fecha)})</span></li>`).join('')}</ul>` : '<p>Sin alergias registradas.</p>')}
     ${sec('Diagnósticos', p.diagnosticos.length ? `<table class="xt"><thead><tr><th>CIE-10</th><th>Descripción</th><th>Estado</th><th>Registro</th></tr></thead><tbody>${p.diagnosticos.map((d) => `<tr><td>${esc(d.cie10)}</td><td>${esc(d.descripcion)}</td><td>${d.activo ? 'Activo' : 'Resuelto'}</td><td>${esc(d.registro)} · ${fecha(d.fecha)}</td></tr>`).join('')}</tbody></table>` : '<p>Sin diagnósticos.</p>')}
     ${sec('Historia clínica', `<table class="xt">${fila('Padecimiento actual', h.padecimiento)}${fila('Heredofamiliares', h.heredofamiliares)}${fila('Personales patológicos', h.patologicos)}${fila('Personales no patológicos', h.no_patologicos)}${fila('Gineco-obstétricos', h.gineco)}</table>${!(h.padecimiento || h.heredofamiliares || h.patologicos || h.no_patologicos || h.gineco) ? '<p>Sin historia clínica capturada en la pestaña 2. Revisa también los formatos de historia clínica.</p>' : ''}`)}
@@ -1061,7 +1078,7 @@ async function vistaAdmin() {
         <td><span class="tag ${u.activo && !u.bloqueado ? 'ok' : 'u'}">${u.activo ? (u.bloqueado ? 'Bloqueado' : 'Activo') : 'Inactivo'}</span>${u.cambiar_password ? '<br><span class="tag">Contraseña temporal</span>' : ''}</td>
         <td>${u.totp_activo ? 'Sí' : 'No'}</td><td><button class="link" data-adm="edit" data-id="${u.id}">Editar</button></td></tr>`).join('')}</tbody></table></div></div>
       <div class="card"><h3>Bitácora general <span class="${bit.verificacion.integra ? 'ok-chain' : 'bad-chain'}">${bit.verificacion.integra ? `✓ Cadena íntegra (${bit.verificacion.registros} registros)` : `⚠ Cadena alterada en el registro ${bit.verificacion.fallo_en}`}</span></h3>
-      <div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Usuario</th><th>IP</th><th>Expediente</th><th>Acción</th><th>Detalle</th></tr></thead>
+      <div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Usuario</th><th>IP</th><th>Registro</th><th>Acción</th><th>Detalle</th></tr></thead>
       <tbody>${bit.registros.map((x) => `<tr><td class="n">${fecha(x.fecha)}</td><td>${esc(x.usuario || '')}</td><td class="n mut">${esc(x.ip || '')}</td><td class="n">${esc(x.expediente || '')}</td><td>${esc(x.accion)}</td><td class="mut">${esc(x.detalle || '')}</td></tr>`).join('')}</tbody></table></div></div></div>`;
     $('#view').onclick = (e) => {
       const b = e.target.closest('[data-adm]'); if (!b) return;

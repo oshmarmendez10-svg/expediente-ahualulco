@@ -38,8 +38,8 @@ for (const [u, n, r, e, c] of [
 const hace = (dias, hh) => { const d = new Date(); d.setDate(d.getDate() - dias); const [H, M] = hh.split(':'); d.setHours(+H, +M, 0, 0); return d.toISOString(); };
 const nac = (años) => { const d = new Date(); d.setFullYear(d.getFullYear() - años); d.setMonth(2, 14); return d.toISOString().slice(0, 10); };
 
-const insP = db.prepare(`INSERT INTO pacientes (expediente, nombre, apellidos, nacimiento, sexo, sangre, area, cama, especialidad, tratante_id, consentimiento_privacidad,
-  telefono, contacto_emergencia, hc_heredofamiliares, hc_patologicos, hc_no_patologicos, hc_gineco, hc_padecimiento) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`);
+const insP = db.prepare(`INSERT INTO pacientes (expediente, curp, nombre, apellidos, nacimiento, sexo, sangre, area, cama, especialidad, tratante_id, consentimiento_privacidad,
+  telefono, contacto_emergencia, hc_heredofamiliares, hc_patologicos, hc_no_patologicos, hc_gineco, hc_padecimiento) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`);
 const insA = db.prepare('INSERT INTO alergias (paciente_id, sustancia, reaccion, registro_id) VALUES (?,?,?,?)');
 const insD = db.prepare('INSERT INTO diagnosticos (paciente_id, cie10, descripcion, registro_id) VALUES (?,?,?,?)');
 const insS = db.prepare('INSERT INTO signos (paciente_id, registro_id, fecha, ta, fc, fr, temp, sat) VALUES (?,?,?,?,?,?,?,?)');
@@ -101,9 +101,10 @@ const pacientes = [
 ];
 
 db.transaction(() => {
-  for (const p of pacientes) {
-    const id = Number(insP.run('TMP-' + crypto.randomUUID(), p.n, p.a, nac(p.e), p.s, p.sg, p.area, p.cama, p.esp, p.t, '444 000 0000', 'Familiar · 444 000 0001', ...p.hc).lastInsertRowid);
-    db.prepare('UPDATE pacientes SET expediente = ? WHERE id = ?').run(`HA-${new Date().getFullYear()}-${String(id).padStart(5, '0')}`, id);
+  for (const [i, p] of pacientes.entries()) {
+    // CURP ficticia de ejemplo (XEXX…), única por paciente.
+    const curp = `XEXX${String(10 + i).padStart(2, '0')}0101${p.s === 'F' ? 'M' : 'H'}SPXXX${String.fromCharCode(65 + i)}${i % 10}`;
+    const id = Number(insP.run(String(i + 1).padStart(5, '0'), curp, p.n, p.a, nac(p.e), p.s, p.sg, p.area, p.cama, p.esp, p.t, '444 000 0000', 'Familiar · 444 000 0001', ...p.hc).lastInsertRowid);
     for (const [s, r] of p.alg) insA.run(id, s, r, p.t);
     for (const [c, d] of p.dx) insD.run(id, c, d, p.t);
     for (const [d, hh, ta, fc, fr, t, sat] of p.sv) insS.run(id, U.cruiz, hace(d, hh), ta, fc, fr, t, sat);
