@@ -2,6 +2,11 @@
 (() => {
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
+// Si una imagen externa de la portada no carga, se usa la copia local.
+document.querySelectorAll('img[data-respaldo]').forEach((i) => {
+  const usarLocal = () => { if (i.src.endsWith(i.dataset.respaldo)) return; i.removeAttribute('srcset'); i.src = i.dataset.respaldo; };
+  if (i.complete && !i.naturalWidth) usarLocal(); else i.addEventListener('error', usarLocal, { once: true });
+});
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ESPECIALIDADES = ['Medicina General', 'Urgencias', 'Medicina Interna', 'Ginecología', 'Pediatría', 'Cirugía General', 'Cirugía Vascular', 'Traumatología y Ortopedia', 'Urología', 'Gastroenterología'];
 const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano', 'Consulta externa', 'Alta'];
