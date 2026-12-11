@@ -617,7 +617,19 @@ const campo = (n, l, v = '', cls = '') => `<label class="${cls}">${l}<input name
 const area = (n, l, v = '', extra = '') => `<label>${l}${extra}<textarea name="${n}">${esc(v)}</textarea></label>`;
 const svCampos = (s = {}) => `<div class="fgrid">${campo('ta', 'TA (mmHg)', s.ta)}${campo('fc', 'FC (lpm)', s.fc)}${campo('fr', 'FR (rpm)', s.fr)}${campo('temp', 'T° (°C)', s.temp)}${campo('sat', 'SAT O₂ (%)', s.sat)}${campo('peso', 'Peso (kg)', s.peso)}${campo('talla', 'Talla', s.talla)}</div>`;
 const leerSv = (f) => ({ ta: f.get('ta'), fc: f.get('fc'), fr: f.get('fr'), temp: f.get('temp'), sat: f.get('sat'), peso: f.get('peso'), talla: f.get('talla') });
-const filasMeds = (meds) => { const r = [...meds]; while (r.length < 5) r.push({ m: '', d: '', du: '' }); return r.map((m) => `<div class="rxitem"><label>Medicamento y presentación<input name="med_m" value="${esc(m.m)}" placeholder="Metformina tabletas 850 mg"></label><label>Dosis, vía y frecuencia<input name="med_d" value="${esc(m.d)}" placeholder="1 tableta vía oral cada 24 horas"></label><label>Duración<input name="med_du" value="${esc(m.du || '')}" placeholder="30 días / sin suspender"></label><span></span></div>`).join(''); };
+const MAX_MEDS = 5;
+const filaMed = (m = { m: '', d: '', du: '' }) => `<div class="rxitem"><label>Medicamento y presentación<input name="med_m" value="${esc(m.m)}" placeholder="Metformina tabletas 850 mg"></label><label>Dosis, vía y frecuencia<input name="med_d" value="${esc(m.d)}" placeholder="1 tableta vía oral cada 24 horas"></label><label>Duración<input name="med_du" value="${esc(m.du || '')}" placeholder="30 días / sin suspender"></label><button type="button" class="rxquitar" data-medquitar title="Quitar medicamento" aria-label="Quitar medicamento">✕</button></div>`;
+// Empieza con un solo renglón (o los que ya traiga) y se agregan más con el botón.
+const filasMeds = (meds) => { const r = meds.filter((x) => x.m).slice(0, MAX_MEDS); if (!r.length) r.push(undefined); return `<div class="rxlista">${r.map((m) => filaMed(m)).join('')}</div><button type="button" class="rxmas" data-medmas ${r.length >= MAX_MEDS ? 'hidden' : ''}>+ Agregar medicamento</button>`; };
+document.addEventListener('click', (e) => {
+  const mas = e.target.closest('[data-medmas]'), quitar = e.target.closest('[data-medquitar]');
+  if (!mas && !quitar) return;
+  const lista = (mas ? mas.previousElementSibling : quitar.closest('.rxlista')), boton = lista.nextElementSibling;
+  if (mas) { if (lista.children.length < MAX_MEDS) { lista.insertAdjacentHTML('beforeend', filaMed()); lista.lastElementChild.querySelector('input').focus(); } }
+  else if (lista.children.length > 1) quitar.closest('.rxitem').remove();
+  else quitar.closest('.rxitem').querySelectorAll('input').forEach((i) => { i.value = ''; });
+  boton.hidden = lista.children.length >= MAX_MEDS;
+});
 const leerMeds = (f) => { const m = f.getAll('med_m'), d = f.getAll('med_d'), du = f.getAll('med_du'); return m.map((x, i) => ({ m: x.trim(), d: (d[i] || '').trim(), du: (du[i] || '').trim() })).filter((x) => x.m); };
 
 function vistaFormatos(p) {

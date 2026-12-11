@@ -513,3 +513,17 @@ body.sinscroll{overflow:hidden}
 .tftabla tbody tr{cursor:pointer}
 .tftabla tbody tr:hover,.tftabla tbody tr:focus{background:#f2f7fb;outline:none}
 @media (max-width:700px){.tfull{padding:14px}.tftabla{font-size:13px}.tftabla th:nth-child(5),.tftabla td:nth-child(5),.tftabla th:nth-child(9),.tftabla td:nth-child(9){display:none}}
+/* medicamentos compactos: uno por defecto, se agregan con botón */
+.rxlista{display:grid;gap:6px}
+.rxlista .rxitem,.fdoc .rxlista .rxitem{grid-template-columns:2fr 2fr 1.1fr 34px;gap:8px;font-size:12px}
+.rxlista .rxitem input{padding:7px 8px;font-size:13.5px}
+.rxquitar{width:34px;height:34px;border:1px solid #d5dee6;background:#fff;border-radius:8px;color:#8a9aa7;cursor:pointer;font-size:13px}
+.rxquitar:hover{color:#b3261e;border-color:#e3b4b0}
+.rxmas{margin-top:8px;padding:7px 12px;border:1px dashed #2a6aa5;background:#f3f8fc;color:#1f4f78;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer}
+.rxmas[hidden]{display:none}
+.rxmas:hover{background:#e7f0f8}
+@media(max-width:600px){.rxlista .rxitem,.fdoc .rxlista .rxitem{grid-template-columns:1fr 34px}.rxlista .rxitem label{grid-column:1/-1}.rxquitar{grid-column:2}}
+.rxlista .rxitem+.rxitem label{font-size:0;letter-spacing:0}
+.rxlista .rxitem+.rxitem label input{font-size:13.5px;margin-top:0}
+.rxmas{margin-bottom:12px}
+@media(max-width:600px){.rxlista .rxitem+.rxitem label{font-size:11px}.rxlista .rxitem+.rxitem{border-top:1px dashed #d5dee6;padding-top:6px}}
