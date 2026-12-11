@@ -143,7 +143,7 @@ $('#segVista').addEventListener('click', (e) => {
   const b = e.target.closest('[data-vista]'); if (!b) return;
   vistaLista = b.dataset.vista;
   document.querySelectorAll('#segVista [data-vista]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  $('#segNota').hidden = vistaLista !== 'todos';
+  $('#segNota').hidden = $('#bGrande').hidden = vistaLista !== 'todos';
   cargarLista();
 });
 
@@ -163,6 +163,39 @@ function pintarLista() {
       ${me.rol === 'medico' && vistaLista === 'todos' ? `<small class="${p.tratante_id && p.tratante_id !== me.id ? 'ajeno' : ''}">${p.tratante_id === me.id ? 'Mi paciente' : p.tratante ? esc(p.tratante) + ' · solo consulta' : 'Sin tratante'}</small>` : ''}</button></li>`;
   }).join('') : ($('#q').value || $('#area').value ? '<li class="empty">Sin resultados.</li>' : me?.rol === 'medico' && vistaLista === 'mios' ? '<li class="empty">No tienes pacientes asignados. Registra uno con + Paciente o revisa Todos los pacientes.</li>' : '<li class="empty">Aún no hay pacientes. Regístralos con + Paciente.</li>');
 }
+// ---------- todos los pacientes en pantalla completa (solo consulta) ----------
+let fullQ = '';
+function pintarFull() {
+  const t = fullQ.toLowerCase();
+  const filas = lista.filter((p) => !t || [p.nombre, p.apellidos, p.expediente, p.tratante, p.area, p.especialidad, p.dx].join(' ').toLowerCase().includes(t));
+  $('#tfBody').innerHTML = filas.length ? filas.map((p, i) => {
+    const e = edad(p.nacimiento), mio = p.tratante_id === me.id;
+    return `<tr data-pid="${p.id}" tabindex="0"><td class="n">${i + 1}</td><td><b>${esc(p.apellidos)} ${esc(p.nombre)}</b><small>${esc(p.expediente)}</small></td>
+      <td>${e.v} ${e.u}${p.sexo ? ' · ' + esc(p.sexo) : ''}</td><td><span class="tag ${p.area === 'Urgencias' || p.area === 'Terapia intensiva' ? 'u' : ''}">${esc(p.area)}</span>${p.cama ? `<small>Cama ${esc(p.cama)}</small>` : ''}</td>
+      <td>${esc(p.especialidad || '—')}</td><td class="${mio ? 'mio' : ''}">${mio ? 'Mi paciente' : esc(p.tratante || 'Sin tratante')}</td>
+      <td class="dx">${esc(p.dx || '—')}</td><td>${p.n_alergias ? '<span class="tag alg-dot">Sí</span>' : '—'}</td><td>${p.ultima_nota ? fecha(p.ultima_nota) : '—'}</td></tr>`;
+  }).join('') : '<tr><td colspan="9" class="empty">Sin resultados.</td></tr>';
+  $('#tfCuenta').textContent = `${filas.length} de ${lista.length} pacientes`;
+}
+async function abrirFull() {
+  if (vistaLista !== 'todos') return;
+  await cargarLista();
+  const f = $('#todosFull');
+  f.innerHTML = `<div class="tfhead"><div><h2>Todos los pacientes</h2><p class="mut"><span id="tfCuenta"></span> · solo consulta: los de otros médicos no se pueden editar.</p></div>
+    <input id="tfQ" placeholder="Buscar por nombre, expediente, médico, área o diagnóstico" value="${esc(fullQ)}"><button type="button" class="btn" data-tfcerrar>Cerrar ✕</button></div>
+    <div class="tfwrap"><table class="tftabla"><thead><tr><th>#</th><th>Paciente</th><th>Edad</th><th>Área</th><th>Especialidad</th><th>Médico tratante</th><th>Diagnósticos activos</th><th>Alergias</th><th>Última nota</th></tr></thead><tbody id="tfBody"></tbody></table></div>`;
+  f.hidden = false; document.body.classList.add('sinscroll'); pintarFull(); $('#tfQ').focus();
+}
+function cerrarFull() { $('#todosFull').hidden = true; document.body.classList.remove('sinscroll'); }
+$('#bGrande').addEventListener('click', abrirFull);
+$('#todosFull').addEventListener('input', (e) => { if (e.target.id === 'tfQ') { fullQ = e.target.value; pintarFull(); } });
+$('#todosFull').addEventListener('click', (e) => {
+  if (e.target.closest('[data-tfcerrar]')) return cerrarFull();
+  const r = e.target.closest('tr[data-pid]'); if (r) { cerrarFull(); tab = 'res'; editNota = null; docForm = null; abrir(Number(r.dataset.pid)); }
+});
+$('#todosFull').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('tr[data-pid]')) e.target.click(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#todosFull').hidden && !dlg.open) cerrarFull(); });
+
 $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pid]'); if (b) { tab = 'res'; editNota = null; docForm = null; abrir(Number(b.dataset.pid)); } });
 
 // ---------- expediente ----------

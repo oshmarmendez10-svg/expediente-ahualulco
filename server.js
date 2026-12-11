@@ -218,7 +218,9 @@ app.get('/api/pacientes', auth, (req, res) => {
   const filas = db.prepare(`
     SELECT p.id, p.expediente, p.nombre, p.apellidos, p.nacimiento, p.sexo, p.area, p.cama, p.especialidad, p.tratante_id,
            u.nombre AS tratante,
-           (SELECT COUNT(*) FROM alergias a WHERE a.paciente_id = p.id AND a.activa = 1) AS n_alergias
+           (SELECT COUNT(*) FROM alergias a WHERE a.paciente_id = p.id AND a.activa = 1) AS n_alergias,
+           (SELECT group_concat(d.cie10 || ' ' || d.descripcion, ' · ') FROM diagnosticos d WHERE d.paciente_id = p.id AND d.activo = 1) AS dx,
+           (SELECT MAX(n.creada) FROM notas n WHERE n.paciente_id = p.id AND n.estado = 'firmada') AS ultima_nota
     FROM pacientes p LEFT JOIN usuarios u ON u.id = p.tratante_id
     WHERE (p.nombre || ' ' || p.apellidos || ' ' || p.expediente || ' ' || IFNULL(p.curp,'')) LIKE ?
       AND (? IS NULL OR p.area = ?)
