@@ -296,6 +296,11 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
   });
 });
 
+app.post('/api/pacientes/:id/consulta-completa', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+  log(req, 'Consultó el expediente completo', req.pac.id);
+  res.json({ ok: true });
+});
+
 app.put('/api/pacientes/:id/historia', auth, rol('medico'), pacienteOk, (req, res) => {
   const b = req.body || {};
   db.prepare(`UPDATE pacientes SET hc_heredofamiliares=?, hc_patologicos=?, hc_no_patologicos=?, hc_gineco=?, hc_padecimiento=?, actualizado=? WHERE id=?`)

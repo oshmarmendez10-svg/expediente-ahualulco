@@ -367,3 +367,28 @@ label.ant input{padding:4px 2px}
 .blob{left:39%;top:16%;width:31%}
 .anillo{left:34%;top:4%;width:42%}
 .anillo text{font-size:18px;letter-spacing:2.2px}
+
+/* ---------- expediente completo ---------- */
+.qa .completo{border-color:var(--grn);color:var(--ok)}
+.qa .completo:hover{background:var(--grn);color:#fff}
+.expbar{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);padding:10px 0}
+.expc .xh{display:flex;gap:14px;align-items:center;border-bottom:3px solid var(--grn);padding-bottom:8px;margin-bottom:6px}
+.expc .xh img{height:54px}.expc .xh b{display:block;color:var(--pri);font-size:18px}.expc .xh span{color:var(--mut);font-size:13px}
+.expc .xs{margin-top:22px}
+.expc .xs h3{font-size:15px;color:var(--pri);border-bottom:2px solid var(--pri);padding-bottom:4px;margin-bottom:8px}
+.expc .xt{width:100%;border-collapse:collapse;font-size:14px}
+.expc .xt th{width:auto;text-align:left;color:var(--mut);font-weight:500;font-size:12px;padding:6px 10px 6px 0;vertical-align:top;white-space:nowrap}
+.expc .xt td{padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.expc .xn{border-top:1px solid var(--line);padding:10px 0}.expc .xn header{color:var(--pri);font-size:14px;margin-bottom:4px}
+.expc .xn p{margin:3px 0;white-space:pre-wrap}.expc .xa{border-left:2px solid var(--sky);padding-left:8px}
+.expc .po{display:none}
+@media print{
+  .fmt.expc{font-size:9.5pt}
+  .fmt.expc .xh img{height:48px!important}
+  .fmt.expc .xs{margin-top:10px;break-inside:auto}
+  .fmt.expc .xs h3{font-size:10.5pt;color:#1f4f78;border-bottom:2px solid #4b9a3c;text-transform:uppercase}
+  .fmt.expc .xt{font-size:8.5pt}.fmt.expc .xt td,.fmt.expc .xt th{padding:3px 6px 3px 0;border-bottom:1px solid #dde3e8}
+  .fmt.expc .xn{break-inside:avoid;padding:6px 0}
+  .fmt.expc .np{display:none}.fmt.expc .po{display:inline}
+}
+.expc .xt tbody th{width:220px}@media print{.fmt.expc .xt tbody th{width:42mm}}
