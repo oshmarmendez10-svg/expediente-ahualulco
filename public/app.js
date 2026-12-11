@@ -719,8 +719,8 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
     <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>
     ${area('otras', 'Otras indicaciones (una por renglón)')}`;
   const hoyISO = localISO().slice(0, 10);
-  if (t === 'receta') cuerpo = `${dx}<div class="fgrid">${campo('peso', 'Peso (kg)', cx.peso || s.peso || '')}<label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}" min="${hoyISO}"></label></div>
-    <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>${area('observaciones', 'Observaciones o indicaciones generales', cx.observaciones || '')}`;
+  if (t === 'receta') cuerpo = `<div class="fgrid">${campo('peso', 'Peso (kg)', cx.peso || s.peso || '')}<label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}" min="${hoyISO}"></label></div>
+    <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>${area('observaciones', 'Observaciones o indicaciones generales', cx.observaciones || '')}<h4>Diagnóstico</h4>${dx}`;
   if (t === 'evolucion') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}</div>${area('pendientes', 'Pendientes y plan (de la consulta)', cx.pendientes || '')}${area('evolucion', 'Evolución', cx.evolucion || '')}`;
   if (t === 'egreso') {
     const ingreso = p.atenciones.filter((x) => x.tipo === 'Ingreso' && x.folio <= a.folio).pop();
