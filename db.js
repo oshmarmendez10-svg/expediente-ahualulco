@@ -298,4 +298,27 @@ function verificarBitacora() {
   return { integra: true, registros: n };
 }
 
+// Borrado único de todos los pacientes de prueba (pedido por el responsable el 11/12/2026).
+// Corre una sola vez: queda marcado en «mantenimiento». Conserva usuarios y bitácora; el registro vuelve a 00001.
+{
+  const CLAVE = 'purga-pacientes-2026-12-11';
+  db.exec('CREATE TABLE IF NOT EXISTS mantenimiento (clave TEXT PRIMARY KEY, fecha TEXT NOT NULL, detalle TEXT)');
+  if (!db.prepare('SELECT 1 FROM mantenimiento WHERE clave = ?').get(CLAVE)) {
+    const clinicas = ['receta_items', 'recetas', 'adendas', 'notas', 'documentos', 'solicitudes', 'atenciones', 'signos', 'estudios', 'alergias', 'diagnosticos', 'citas', 'pacientes'];
+    const n = db.prepare('SELECT COUNT(*) n FROM pacientes').get().n;
+    const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (${clinicas.map(() => '?').join(',')})`).all(...clinicas);
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      for (const t of triggers) db.exec(`DROP TRIGGER "${t.name}"`);
+      for (const t of clinicas) db.exec(`DELETE FROM ${t}`);
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()) db.prepare(`DELETE FROM sqlite_sequence WHERE name IN (${clinicas.map(() => '?').join(',')})`).run(...clinicas);
+      for (const t of triggers) db.exec(t.sql);
+      db.prepare('INSERT INTO mantenimiento (clave, fecha, detalle) VALUES (?, ?, ?)').run(CLAVE, new Date().toISOString(), `${n} pacientes eliminados`);
+    })();
+    db.pragma('foreign_keys = ON');
+    registrar({ usuario: 'sistema', accion: 'Borrado de pacientes de prueba', detalle: `${n} pacientes y toda su información clínica, por instrucción del responsable` });
+    console.log(`Mantenimiento ${CLAVE}: ${n} pacientes eliminados`);
+  }
+}
+
 module.exports = { db, registrar, verificarBitacora, sha, DATA_DIR };
