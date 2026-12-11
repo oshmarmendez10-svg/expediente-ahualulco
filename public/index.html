@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=11">
+<link rel="stylesheet" href="/styles.css?v=13">
 </head>
 <body>
 
@@ -68,6 +68,8 @@
         <option value="">Todas las áreas</option><option>Urgencias</option><option>Hospitalización</option><option>Terapia intensiva</option><option>Quirófano</option><option>Consulta externa</option><option>Alta</option>
       </select>
       <button id="bNuevo" class="btn" hidden>+ Paciente</button>
+      <div class="seg" id="segVista" hidden role="group" aria-label="Qué pacientes ver"><button data-vista="mios" aria-pressed="true">Mis pacientes</button><button data-vista="todos" aria-pressed="false">Todos</button></div>
+      <p id="segNota" class="segnota" hidden>Todos los pacientes del hospital. Los de otros médicos son solo de consulta.</p>
       <ul class="pl" id="pl"></ul>
     </aside>
     <main id="view"></main>
@@ -77,7 +79,7 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast" role="status"></div>
 <div id="print" aria-hidden="true"></div>
-<script src="/app.js?v=11"></script>
+<script src="/app.js?v=13"></script>
 <script type="module" src="/portada3d.js?v=1"></script>
 </body>
 </html>

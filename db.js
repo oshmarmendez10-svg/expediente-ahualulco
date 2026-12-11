@@ -205,6 +205,21 @@ CREATE TRIGGER IF NOT EXISTS documento_sin_borrar BEFORE DELETE ON documentos BE
 CREATE INDEX IF NOT EXISTS ix_aten_pac ON atenciones(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_aten_med ON atenciones(medico_id, fecha);
 CREATE INDEX IF NOT EXISTS ix_doc_aten ON documentos(atencion_id);
+CREATE TABLE IF NOT EXISTS solicitudes (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  documento_id INTEGER NOT NULL REFERENCES documentos(id),
+  de_id INTEGER NOT NULL REFERENCES usuarios(id),
+  para_id INTEGER NOT NULL REFERENCES usuarios(id),
+  mensaje TEXT,
+  estado TEXT NOT NULL DEFAULT 'Pendiente' CHECK (estado IN ('Pendiente','Respondida')),
+  creada TEXT NOT NULL,
+  respuesta TEXT, respuesta_fecha TEXT, respuesta_sello TEXT, respuesta_firma TEXT
+);
+-- Una solicitud solo cambia una vez: cuando se responde. Después queda fija.
+CREATE TRIGGER IF NOT EXISTS solicitud_fija BEFORE UPDATE ON solicitudes WHEN OLD.estado <> 'Pendiente' BEGIN SELECT RAISE(ABORT, 'La solicitud ya fue respondida y no se puede modificar'); END;
+CREATE TRIGGER IF NOT EXISTS solicitud_sin_borrar BEFORE DELETE ON solicitudes BEGIN SELECT RAISE(ABORT, 'Las solicitudes no se borran'); END;
+CREATE INDEX IF NOT EXISTS ix_sol_para ON solicitudes(para_id, estado);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);

@@ -93,6 +93,15 @@ function auth(req, res, next) {
   next();
 }
 const rol = (...roles) => (req, res, next) => (roles.includes(req.user.rol) ? next() : err(res, 403, 'Tu perfil no tiene permiso para esta acción.'));
+function puedeEscribir(u, p) {
+  if (!p || u.rol !== 'medico') return true;
+  return !p.tratante_id || p.tratante_id === u.id;
+}
+function escritura(req, res, next) {
+  if (!puedeEscribir(req.user, req.pac)) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo. Pide a recepción que te asigne como tratante.');
+  next();
+}
+const pacienteDe = (id) => q.paciente.get(Number(id));
 function pacienteOk(req, res, next) {
   const p = q.paciente.get(Number(req.params.id));
   if (!p) return err(res, 404, 'Paciente no encontrado');
@@ -159,6 +168,14 @@ app.post('/api/me/password', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+app.put('/api/me/nombre', auth, (req, res) => {
+  const n = txt(req.body?.nombre, 120);
+  if (!n || n.length < 3) return err(res, 400, 'Escribe tu nombre completo');
+  db.prepare('UPDATE usuarios SET nombre = ? WHERE id = ?').run(n, req.user.id);
+  log(req, 'Cambió su nombre', null, `${req.user.nombre} → ${n}`);
+  res.json({ ok: true });
+});
+
 app.put('/api/me/perfil', auth, rol('medico'), (req, res) => {
   const b = req.body || {};
   db.prepare('UPDATE usuarios SET profesion=?, universidad=?, cedula=?, cedula_esp=?, reg_ssa=?, telefono=?, domicilio=?, correo=? WHERE id=?')
@@ -199,14 +216,15 @@ app.get('/api/pacientes', auth, (req, res) => {
   const busca = `%${txt(req.query.q, 80) || ''}%`;
   const area = txt(req.query.area, 40);
   const filas = db.prepare(`
-    SELECT p.id, p.expediente, p.nombre, p.apellidos, p.nacimiento, p.sexo, p.area, p.cama, p.especialidad,
+    SELECT p.id, p.expediente, p.nombre, p.apellidos, p.nacimiento, p.sexo, p.area, p.cama, p.especialidad, p.tratante_id,
            u.nombre AS tratante,
            (SELECT COUNT(*) FROM alergias a WHERE a.paciente_id = p.id AND a.activa = 1) AS n_alergias
     FROM pacientes p LEFT JOIN usuarios u ON u.id = p.tratante_id
     WHERE (p.nombre || ' ' || p.apellidos || ' ' || p.expediente || ' ' || IFNULL(p.curp,'')) LIKE ?
       AND (? IS NULL OR p.area = ?)
+      AND (? IS NULL OR p.tratante_id = ?)
     ORDER BY CASE p.area WHEN 'Urgencias' THEN 0 WHEN 'Terapia intensiva' THEN 1 WHEN 'Quirófano' THEN 2 WHEN 'Hospitalización' THEN 3 WHEN 'Consulta externa' THEN 4 ELSE 5 END, p.apellidos
-    LIMIT 300`).all(busca, area, area);
+    LIMIT 300`).all(busca, area, area, ...(req.query.mios === '1' ? [req.user.id, req.user.id] : [null, null]));
   if (req.user.rol === 'admin') return err(res, 403, 'El administrador no tiene acceso a expedientes.');
   res.json(filas);
 });
@@ -232,6 +250,7 @@ function datosPaciente(b, parcial) {
 app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req, res) => {
   const { d, error } = datosPaciente(req.body || {});
   if (error) return err(res, 400, error);
+  if (req.user.rol === 'medico' && !d.tratante_id) d.tratante_id = req.user.id;
   const crear = db.transaction(() => {
     const r = db.prepare(`INSERT INTO pacientes (expediente, nombre, apellidos, nacimiento, sexo, curp, telefono, direccion, contacto_emergencia, sangre, area, cama, especialidad, tratante_id, consentimiento_privacidad)
       VALUES (@exp, @nombre, @apellidos, @nacimiento, @sexo, @curp, @telefono, @direccion, @contacto_emergencia, @sangre, @area, @cama, @especialidad, @tratante_id, @consentimiento_privacidad)`)
@@ -245,7 +264,7 @@ app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req,
   res.json(p);
 });
 
-app.put('/api/pacientes/:id', auth, rol('medico', 'recepcion', 'enfermeria'), pacienteOk, (req, res) => {
+app.put('/api/pacientes/:id', auth, rol('medico', 'recepcion', 'enfermeria'), pacienteOk, escritura, (req, res) => {
   const { d, error } = datosPaciente({ ...req.pac, ...req.body, consentimiento_privacidad: req.body?.consentimiento_privacidad ?? req.pac.consentimiento_privacidad }, false);
   if (error) return err(res, 400, error);
   db.prepare(`UPDATE pacientes SET nombre=@nombre, apellidos=@apellidos, nacimiento=@nacimiento, sexo=@sexo, curp=@curp, telefono=@telefono,
@@ -265,11 +284,11 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
     id: p.id, expediente: p.expediente, nombre: p.nombre, apellidos: p.apellidos, nacimiento: p.nacimiento, sexo: p.sexo,
     curp: p.curp, telefono: p.telefono, direccion: p.direccion, contacto_emergencia: p.contacto_emergencia, sangre: p.sangre,
     area: p.area, cama: p.cama, especialidad: p.especialidad, tratante_id: p.tratante_id, tratante: tratante?.nombre || null,
-    consentimiento_privacidad: !!p.consentimiento_privacidad,
+    consentimiento_privacidad: !!p.consentimiento_privacidad, puede_editar: puedeEscribir(req.user, p),
   };
-  log(req, 'Abrió el expediente', p.id);
+  if (req.query.refresco !== '1') log(req, 'Abrió el expediente', p.id);
   if (r === 'recepcion') return res.json({ ...base, clinico: false });
-  const notas = db.prepare(`SELECT n.*, u.nombre AS autor, u.cedula FROM notas n JOIN usuarios u ON u.id = n.autor_id
+  const notas = db.prepare(`SELECT n.*, u.nombre AS autor, u.cedula, u.universidad, u.profesion, u.cedula_esp, u.reg_ssa, u.telefono, u.domicilio, u.correo, u.especialidad AS esp_autor FROM notas n JOIN usuarios u ON u.id = n.autor_id
     WHERE n.paciente_id = ? AND (n.estado = 'firmada' OR n.autor_id = ?) ORDER BY COALESCE(n.firmada, n.creada) DESC`).all(p.id, req.user.id);
   const adendas = db.prepare(`SELECT a.*, u.nombre AS autor FROM adendas a JOIN usuarios u ON u.id = a.autor_id
     WHERE a.nota_id IN (SELECT id FROM notas WHERE paciente_id = ?) ORDER BY a.fecha`).all(p.id);
@@ -287,6 +306,8 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
     estudios: db.prepare(`SELECT e.id, e.tipo, e.nombre, e.resultado, e.estado, e.fecha, e.archivo_nombre, (e.archivo IS NOT NULL) AS tiene_archivo, u.nombre AS registro
       FROM estudios e JOIN usuarios u ON u.id = e.registro_id WHERE paciente_id = ? ORDER BY fecha DESC`).all(p.id),
     notas, recetas,
+    solicitudes: db.prepare(`SELECT s.*, d.nombre AS de_nombre, para.nombre AS para_nombre, para.cedula AS para_cedula, para.universidad AS para_universidad, para.profesion AS para_profesion
+      FROM solicitudes s JOIN usuarios d ON d.id = s.de_id JOIN usuarios para ON para.id = s.para_id WHERE s.paciente_id = ? ORDER BY s.id DESC`).all(p.id),
     atenciones: (() => {
       const at = db.prepare(`SELECT a.*, u.nombre AS medico FROM atenciones a JOIN usuarios u ON u.id = a.medico_id WHERE a.paciente_id = ? ORDER BY a.folio DESC`).all(p.id);
       const docs = db.prepare('SELECT id, tipo, datos, fecha FROM documentos WHERE atencion_id = ? ORDER BY id');
@@ -302,6 +323,7 @@ app.post('/api/pacientes/:id/consulta-completa', auth, rol(...CLINICO), paciente
 });
 
 app.put('/api/pacientes/:id/historia', auth, rol('medico'), pacienteOk, (req, res) => {
+  return err(res, 410, 'La historia clínica ahora se firma. Usa "Firmar historia clínica".');
   const b = req.body || {};
   db.prepare(`UPDATE pacientes SET hc_heredofamiliares=?, hc_patologicos=?, hc_no_patologicos=?, hc_gineco=?, hc_padecimiento=?, actualizado=? WHERE id=?`)
     .run(txt(b.heredofamiliares), txt(b.patologicos), txt(b.no_patologicos), txt(b.gineco), txt(b.padecimiento), ahora(), req.pac.id);
@@ -309,7 +331,7 @@ app.put('/api/pacientes/:id/historia', auth, rol('medico'), pacienteOk, (req, re
   res.json({ ok: true });
 });
 
-app.post('/api/pacientes/:id/alergias', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+app.post('/api/pacientes/:id/alergias', auth, rol(...CLINICO), pacienteOk, escritura, (req, res) => {
   const s = txt(req.body?.sustancia, 120);
   if (!s) return err(res, 400, 'Indica la sustancia');
   db.prepare('INSERT INTO alergias (paciente_id, sustancia, reaccion, registro_id) VALUES (?,?,?,?)').run(req.pac.id, s, txt(req.body?.reaccion, 200), req.user.id);
@@ -319,12 +341,13 @@ app.post('/api/pacientes/:id/alergias', auth, rol(...CLINICO), pacienteOk, (req,
 app.post('/api/alergias/:aid/descartar', auth, rol('medico'), (req, res) => {
   const a = db.prepare('SELECT * FROM alergias WHERE id = ?').get(Number(req.params.aid));
   if (!a) return err(res, 404, 'No encontrada');
+  if (!puedeEscribir(req.user, pacienteDe(a.paciente_id))) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo.');
   db.prepare('UPDATE alergias SET activa = 0 WHERE id = ?').run(a.id);
   log(req, 'Descartó alergia', a.paciente_id, `${a.sustancia}: ${txt(req.body?.motivo, 200) || 'sin motivo'}`);
   res.json({ ok: true });
 });
 
-app.post('/api/pacientes/:id/diagnosticos', auth, rol('medico'), pacienteOk, (req, res) => {
+app.post('/api/pacientes/:id/diagnosticos', auth, rol('medico'), pacienteOk, escritura, (req, res) => {
   const c = txt(req.body?.cie10, 10)?.toUpperCase(), d = txt(req.body?.descripcion, 200);
   if (!c || !d) return err(res, 400, 'Código CIE-10 y descripción son obligatorios');
   db.prepare('INSERT INTO diagnosticos (paciente_id, cie10, descripcion, registro_id) VALUES (?,?,?,?)').run(req.pac.id, c, d, req.user.id);
@@ -334,6 +357,7 @@ app.post('/api/pacientes/:id/diagnosticos', auth, rol('medico'), pacienteOk, (re
 app.post('/api/diagnosticos/:did/resolver', auth, rol('medico'), (req, res) => {
   const d = db.prepare('SELECT * FROM diagnosticos WHERE id = ?').get(Number(req.params.did));
   if (!d) return err(res, 404, 'No encontrado');
+  if (!puedeEscribir(req.user, pacienteDe(d.paciente_id))) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo.');
   db.prepare('UPDATE diagnosticos SET activo = 0 WHERE id = ?').run(d.id);
   log(req, 'Marcó diagnóstico como resuelto', d.paciente_id, `${d.cie10} ${d.descripcion}`);
   res.json({ ok: true });
@@ -350,7 +374,7 @@ function camposNota(b) {
   return { n };
 }
 
-app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, async (req, res) => {
+app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
   const { n, error } = camposNota(req.body || {});
   if (error) return err(res, 400, error);
   const firmarYa = !!req.body?.firmar;
@@ -413,6 +437,7 @@ app.delete('/api/notas/:nid', auth, rol('medico'), (req, res) => {
 app.post('/api/notas/:nid/adendas', auth, rol('medico'), async (req, res) => {
   const nota = db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(req.params.nid));
   if (!nota || nota.estado !== 'firmada') return err(res, 400, 'Solo las notas firmadas admiten adenda');
+  if (!puedeEscribir(req.user, pacienteDe(nota.paciente_id))) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo.');
   const t = txt(req.body?.texto);
   if (!t) return err(res, 400, 'Escribe el texto de la adenda');
   if (!(await confirmaPassword(req, res))) return;
@@ -431,7 +456,7 @@ app.get('/api/notas/:nid/verificar', auth, rol(...CLINICO), (req, res) => {
 
 // ---------- signos vitales ----------
 const num = (v, min, max) => { if (v === '' || v == null) return null; const x = Number(v); return Number.isFinite(x) && x >= min && x <= max ? x : NaN; };
-app.post('/api/pacientes/:id/signos', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+app.post('/api/pacientes/:id/signos', auth, rol(...CLINICO), pacienteOk, escritura, (req, res) => {
   const b = req.body || {};
   const s = { ta: txt(b.ta, 9), fc: num(b.fc, 20, 250), fr: num(b.fr, 4, 80), temp: num(b.temp, 30, 45), sat: num(b.sat, 40, 100),
     glucosa: num(b.glucosa, 10, 1500), peso: num(b.peso, 0.3, 400), talla: num(b.talla, 20, 250), dolor: num(b.dolor, 0, 10), observaciones: txt(b.observaciones, 500) };
@@ -455,7 +480,7 @@ const subir = multer({
   fileFilter: (req, f, cb) => cb(null, !!TIPOS_ARCHIVO[f.mimetype]),
 });
 
-app.post('/api/pacientes/:id/estudios', auth, rol(...CLINICO), pacienteOk, (req, res) => {
+app.post('/api/pacientes/:id/estudios', auth, rol(...CLINICO), pacienteOk, escritura, (req, res) => {
   subir.single('archivo')(req, res, (e) => {
     if (e) return err(res, 400, e.code === 'LIMIT_FILE_SIZE' ? 'El archivo pasa de 15 MB' : 'No se pudo subir el archivo');
     const b = req.body || {};
@@ -481,7 +506,7 @@ app.get('/api/estudios/:eid/archivo', auth, rol(...CLINICO), (req, res) => {
 });
 
 // ---------- recetas ----------
-app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, async (req, res) => {
+app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items.map((i) => ({ medicamento: txt(i.medicamento, 160), dosis: txt(i.dosis, 300), duracion: txt(i.duracion, 80) })).filter((i) => i.medicamento && i.dosis) : [];
   if (!items.length) return err(res, 400, 'Agrega al menos un medicamento con su dosis');
   if (!(await confirmaPassword(req, res))) return;
@@ -504,7 +529,7 @@ const TIPOS_ATENCION = ['Consulta', 'Revisión', 'Certificado médico', 'Curaci�
 const TIPOS_DOC = ['receta', 'indicaciones', 'evolucion', 'laboratorio', 'imagen', 'interconsulta', 'historia', 'egreso'];
 const FOLIO_INICIAL = Math.max(1, Number(process.env.FOLIO_INICIAL || 1));
 
-app.post('/api/pacientes/:id/atenciones', auth, rol('medico'), pacienteOk, (req, res) => {
+app.post('/api/pacientes/:id/atenciones', auth, rol('medico'), pacienteOk, escritura, (req, res) => {
   const b = req.body || {};
   const tipo = TIPOS_ATENCION.includes(b.tipo) ? b.tipo : null;
   if (!tipo) return err(res, 400, 'Elige el tipo de atención');
@@ -531,6 +556,7 @@ app.post('/api/pacientes/:id/atenciones', auth, rol('medico'), pacienteOk, (req,
 app.post('/api/atenciones/:aid/documentos', auth, rol('medico'), async (req, res) => {
   const a = db.prepare('SELECT * FROM atenciones WHERE id = ?').get(Number(req.params.aid));
   if (!a) return err(res, 404, 'Atención no encontrada');
+  if (!puedeEscribir(req.user, pacienteDe(a.paciente_id))) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo.');
   if (a.medico_id !== req.user.id) return err(res, 403, 'Solo el médico de la atención puede emitir sus formatos');
   const tipo = req.body?.tipo;
   if (!TIPOS_DOC.includes(tipo)) return err(res, 400, 'Tipo de formato no válido');
@@ -544,6 +570,91 @@ app.post('/api/atenciones/:aid/documentos', auth, rol('medico'), async (req, res
     .run(a.id, tipo, req.user.id, json, f, sha([a.sello, tipo, req.user.id, json, f].join('|'))).lastInsertRowid);
   log(req, 'Emitió formato', a.paciente_id, `${tipo} · folio ${a.folio}`);
   res.json({ id });
+});
+
+
+// ---------- documentos firmados sin folio previo (receta, historia, solicitudes) ----------
+// Si el médico ya tiene una atención hoy con el paciente, el documento se agrega a ese folio; si no, se abre una.
+function atencionDelDia(req, p, datos) {
+  const hoy = ahora().slice(0, 10);
+  const ya = db.prepare("SELECT * FROM atenciones WHERE paciente_id = ? AND medico_id = ? AND substr(fecha,1,10) = ? ORDER BY folio DESC LIMIT 1").get(p.id, req.user.id, hoy);
+  if (ya) return ya;
+  const sv = datos.signos || {};
+  const signos = { ta: txt(sv.ta, 9), fc: txt(sv.fc, 4), fr: txt(sv.fr, 4), temp: txt(sv.temp, 5), sat: txt(sv.sat, 4), peso: txt(sv.peso || datos.peso, 6), talla: txt(sv.talla, 6) };
+  const folio = Math.max(FOLIO_INICIAL - 1, db.prepare('SELECT MAX(folio) m FROM atenciones').get().m || 0) + 1;
+  const f = ahora(), dx = txt(datos.diagnostico, 300);
+  const sello = sha([folio, p.id, req.user.id, 'Consulta', dx, p.cama, JSON.stringify(signos), f].join('|'));
+  const id = Number(db.prepare('INSERT INTO atenciones (folio, paciente_id, medico_id, tipo, diagnostico, cama, signos, fecha, sello) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(folio, p.id, req.user.id, 'Consulta', dx, p.cama, JSON.stringify(signos), f, sello).lastInsertRowid);
+  registrar({ usuario_id: req.user.id, usuario: req.user.usuario, ip: ip(req), paciente_id: p.id, accion: 'Abrió atención', detalle: `Folio ${folio} · Consulta` });
+  return db.prepare('SELECT * FROM atenciones WHERE id = ?').get(id);
+}
+function guardarDocumento(req, p, tipo, datos) {
+  const a = atencionDelDia(req, p, datos);
+  const json = JSON.stringify({ ...datos, medico: perfil(req.user) });
+  const f = ahora();
+  const id = Number(db.prepare('INSERT INTO documentos (atencion_id, tipo, medico_id, datos, fecha, sello) VALUES (?,?,?,?,?,?)')
+    .run(a.id, tipo, req.user.id, json, f, sha([a.sello, tipo, req.user.id, json, f].join('|'))).lastInsertRowid);
+  if (tipo === 'historia') {
+    // La pestaña de historia clínica se alimenta de la última historia firmada.
+    const v = datos, lista = (pre, n) => Array.from({ length: n }, (_, i) => v[pre + i]).filter((x) => x && !/^no$/i.test(String(x).trim()));
+    const H = ['Diabetes', 'Hipertensión arterial', 'Cardiopatías', 'Cáncer', 'Enfermedad renal', 'Epilepsia', 'Asma / EPOC', 'Enfermedad tiroidea', 'Enfermedad psiquiátrica', 'Tuberculosis'];
+    const P = ['Diabetes', 'Hipertensión arterial', 'Cardiopatías', 'Cáncer', 'Enfermedad renal', 'Epilepsia', 'Asma / EPOC', 'Enfermedad tiroidea', 'Hepatitis', 'VIH'];
+    const resumen = (pre, nombres) => nombres.map((n, i) => (v[pre + i] && !/^no$/i.test(String(v[pre + i]).trim()) ? `${n}: ${v[pre + i]}` : null)).filter(Boolean).join('; ') || 'Negados';
+    db.prepare('UPDATE pacientes SET hc_padecimiento=?, hc_heredofamiliares=?, hc_patologicos=?, hc_no_patologicos=?, actualizado=? WHERE id=?')
+      .run(txt(v.padecimiento), resumen('h', H), [resumen('pp', P), v.quirurgicos && !/^no$/i.test(v.quirurgicos) ? 'Quirúrgicos: ' + v.quirurgicos : null, v.traumaticos && !/^no$/i.test(v.traumaticos) ? 'Traumáticos: ' + v.traumaticos : null].filter(Boolean).join('; '),
+        [v.tabaquismo && 'Tabaquismo: ' + v.tabaquismo, v.alcoholismo && 'Alcoholismo: ' + v.alcoholismo, v.actividad && 'Actividad física: ' + v.actividad, v.ocupacion && 'Ocupación: ' + v.ocupacion].filter(Boolean).join('; '), ahora(), p.id);
+    void lista;
+  }
+  registrar({ usuario_id: req.user.id, usuario: req.user.usuario, ip: ip(req), paciente_id: p.id, accion: 'Firmó formato', detalle: `${tipo} · folio ${a.folio}` });
+  return { id, atencion_id: a.id, folio: a.folio };
+}
+
+app.post('/api/pacientes/:id/documentos', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
+  const tipo = req.body?.tipo, datos = req.body?.datos;
+  if (!TIPOS_DOC.includes(tipo)) return err(res, 400, 'Tipo de formato no válido');
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return err(res, 400, 'Formato vacío');
+  if (JSON.stringify(datos).length > 60000) return err(res, 400, 'El formato es demasiado largo');
+  if (!(await confirmaPassword(req, res))) return;
+  res.json(guardarDocumento(req, req.pac, tipo, datos));
+});
+
+// ---------- solicitudes firmadas entre médicos (laboratorio, imagen) ----------
+app.post('/api/pacientes/:id/solicitudes', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
+  const b = req.body || {};
+  if (!['laboratorio', 'imagen'].includes(b.tipo)) return err(res, 400, 'Tipo de solicitud no válido');
+  const para = q.usuarioPorId.get(Number(b.para_id));
+  if (!para || para.rol !== 'medico' || !para.activo) return err(res, 400, 'Elige al médico que recibirá la solicitud');
+  if (para.id === req.user.id) return err(res, 400, 'Elige a otro médico');
+  if (!b.datos || typeof b.datos !== 'object') return err(res, 400, 'Solicitud vacía');
+  if (!(await confirmaPassword(req, res))) return;
+  const doc = guardarDocumento(req, req.pac, b.tipo, b.datos);
+  const sid = Number(db.prepare('INSERT INTO solicitudes (paciente_id, documento_id, de_id, para_id, mensaje, creada) VALUES (?,?,?,?,?,?)')
+    .run(req.pac.id, doc.id, req.user.id, para.id, txt(b.mensaje, 1000), ahora()).lastInsertRowid);
+  log(req, 'Envió solicitud', req.pac.id, `${b.tipo} a ${para.nombre}`);
+  res.json({ id: sid, ...doc });
+});
+
+app.get('/api/solicitudes', auth, rol('medico'), (req, res) => {
+  const filas = db.prepare(`SELECT s.*, p.nombre, p.apellidos, p.expediente, d.nombre AS de_nombre, para.nombre AS para_nombre, doc.tipo, doc.datos
+    FROM solicitudes s JOIN pacientes p ON p.id = s.paciente_id JOIN usuarios d ON d.id = s.de_id JOIN usuarios para ON para.id = s.para_id JOIN documentos doc ON doc.id = s.documento_id
+    WHERE s.para_id = ? OR s.de_id = ? ORDER BY s.estado = 'Pendiente' DESC, s.id DESC LIMIT 100`).all(req.user.id, req.user.id);
+  res.json(filas.map((f) => ({ ...f, datos: JSON.parse(f.datos) })));
+});
+
+app.post('/api/solicitudes/:sid/responder', auth, rol('medico'), async (req, res) => {
+  const s = db.prepare('SELECT * FROM solicitudes WHERE id = ?').get(Number(req.params.sid));
+  if (!s) return err(res, 404, 'Solicitud no encontrada');
+  if (s.para_id !== req.user.id) return err(res, 403, 'Solo el médico que recibió la solicitud puede responderla');
+  if (s.estado !== 'Pendiente') return err(res, 409, 'La solicitud ya fue respondida');
+  const t = txt(req.body?.texto, 6000);
+  if (!t) return err(res, 400, 'Escribe la respuesta');
+  if (!(await confirmaPassword(req, res))) return;
+  const f = ahora(), firma = JSON.stringify(perfil(req.user));
+  db.prepare("UPDATE solicitudes SET estado = 'Respondida', respuesta = ?, respuesta_fecha = ?, respuesta_sello = ?, respuesta_firma = ? WHERE id = ?")
+    .run(t, f, sha([s.id, s.documento_id, req.user.id, t, f].join('|')), firma, s.id);
+  log(req, 'Respondió solicitud', s.paciente_id, `#${s.id}`);
+  res.json({ ok: true });
 });
 
 // ---------- inicio del médico y citas ----------
@@ -579,13 +690,16 @@ app.get('/api/inicio', auth, rol('medico'), (req, res) => {
   const citas7 = db.prepare("SELECT COUNT(*) n FROM citas WHERE medico_id = ? AND estado = 'Programada' AND fecha_hora >= ? AND fecha_hora < ?").get(me, desde, fin7 + 'T00:00').n;
   const resumen = { hoy: r1.hoy || 0, mes: r1.mes || 0, total: r1.total || 0, sin_dx: r1.sin_dx || 0, citas7,
     mujeres: sexo.find((x) => x.sexo === 'F')?.n || 0, hombres: sexo.find((x) => x.sexo === 'M')?.n || 0 };
-  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length, por_tipo, ultimas, resumen });
+  const solicitudes = db.prepare(`SELECT s.id, s.creada, s.mensaje, s.paciente_id, p.nombre, p.apellidos, d.nombre AS de_nombre, doc.tipo FROM solicitudes s
+    JOIN pacientes p ON p.id = s.paciente_id JOIN usuarios d ON d.id = s.de_id JOIN documentos doc ON doc.id = s.documento_id WHERE s.para_id = ? AND s.estado = 'Pendiente' ORDER BY s.id`).all(me);
+  res.json({ solicitudes, mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length, por_tipo, ultimas, resumen });
 });
 
 app.post('/api/citas', auth, rol('medico', 'recepcion'), (req, res) => {
   const b = req.body || {};
   const p = q.paciente.get(Number(b.paciente_id));
   if (!p) return err(res, 400, 'Elige un paciente de la lista');
+  if (!puedeEscribir(req.user, p)) return err(res, 403, 'Este paciente es de otro médico: no puedes agendarle citas.');
   const fh = txt(b.fecha_hora, 16);
   if (!fh || !FH.test(fh)) return err(res, 400, 'Indica fecha y hora');
   const medico = req.user.rol === 'medico' && !b.medico_id ? req.user.id : Number(b.medico_id);
