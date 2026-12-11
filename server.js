@@ -71,11 +71,11 @@ const ahora = () => new Date().toISOString();
 const err = (res, code, msg) => res.status(code).json({ error: msg });
 const txt = (v, max = 4000) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const ip = (req) => req.ip;
-const PERFIL = ['profesion', 'universidad', 'cedula', 'reg_ssa', 'telefono', 'domicilio', 'correo'];
+const PERFIL = ['profesion', 'universidad', 'cedula', 'cedula_esp', 'reg_ssa', 'telefono', 'domicilio', 'correo'];
 const perfil = (u) => Object.fromEntries(['nombre', 'especialidad', ...PERFIL].map((k) => [k, u?.[k] ?? null]));
 const publico = (u) => u && ({
   id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, especialidad: u.especialidad, cedula: u.cedula,
-  profesion: u.profesion, universidad: u.universidad, reg_ssa: u.reg_ssa, telefono: u.telefono, domicilio: u.domicilio, correo: u.correo,
+  profesion: u.profesion, universidad: u.universidad, cedula_esp: u.cedula_esp, reg_ssa: u.reg_ssa, telefono: u.telefono, domicilio: u.domicilio, correo: u.correo,
   activo: !!u.activo, cambiar_password: !!u.cambiar_password, totp_activo: !!u.totp_activo,
   bloqueado: !!(u.bloqueado_hasta && u.bloqueado_hasta > Date.now()),
 });
@@ -161,8 +161,8 @@ app.post('/api/me/password', auth, async (req, res) => {
 
 app.put('/api/me/perfil', auth, rol('medico'), (req, res) => {
   const b = req.body || {};
-  db.prepare('UPDATE usuarios SET profesion=?, universidad=?, cedula=?, reg_ssa=?, telefono=?, domicilio=?, correo=? WHERE id=?')
-    .run(txt(b.profesion, 80), txt(b.universidad, 160), txt(b.cedula, 20), txt(b.reg_ssa, 30), txt(b.telefono, 30), txt(b.domicilio, 200), txt(b.correo, 120), req.user.id);
+  db.prepare('UPDATE usuarios SET profesion=?, universidad=?, cedula=?, cedula_esp=?, reg_ssa=?, telefono=?, domicilio=?, correo=? WHERE id=?')
+    .run(txt(b.profesion, 80), txt(b.universidad, 160), txt(b.cedula, 20), txt(b.cedula_esp, 20), txt(b.reg_ssa, 30), txt(b.telefono, 30), txt(b.domicilio, 200), txt(b.correo, 120), req.user.id);
   log(req, 'Actualizó sus datos profesionales');
   res.json({ ok: true });
 });
@@ -501,7 +501,7 @@ app.post('/api/pacientes/:id/recetas', auth, rol('medico'), pacienteOk, async (r
 
 // ---------- atenciones con folio y formatos firmados ----------
 const TIPOS_ATENCION = ['Consulta', 'Revisión', 'Certificado médico', 'Curación', 'Ingreso', 'Urgencia', 'Interconsulta', 'Asesoría presupuesto', 'Otro'];
-const TIPOS_DOC = ['indicaciones', 'laboratorio', 'imagen', 'interconsulta', 'historia'];
+const TIPOS_DOC = ['receta', 'indicaciones', 'evolucion', 'laboratorio', 'imagen', 'interconsulta', 'historia', 'egreso'];
 const FOLIO_INICIAL = Math.max(1, Number(process.env.FOLIO_INICIAL || 1));
 
 app.post('/api/pacientes/:id/atenciones', auth, rol('medico'), pacienteOk, (req, res) => {
@@ -565,7 +565,21 @@ app.get('/api/inicio', auth, rol('medico'), (req, res) => {
   const por_tipo = db.prepare('SELECT tipo, COUNT(*) n FROM atenciones WHERE medico_id = ? GROUP BY tipo ORDER BY n DESC').all(me);
   const ultimas = db.prepare(`SELECT a.folio, a.tipo, a.fecha, a.paciente_id, p.nombre, p.apellidos FROM atenciones a JOIN pacientes p ON p.id = a.paciente_id
     WHERE a.medico_id = ? ORDER BY a.folio DESC LIMIT 10`).all(me);
-  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length, por_tipo, ultimas });
+  // Resumen del consultorio: las fechas se cuentan en la hora local del médico (desde) para no partir el día en UTC.
+  const offsetMin = Number.isFinite(Number(req.query.tz)) ? Number(req.query.tz) : 360;
+  const local = `datetime(a.fecha, '-${Math.round(offsetMin)} minutes')`;
+  const r1 = db.prepare(`SELECT
+      SUM(CASE WHEN date(${local}) = ? THEN 1 ELSE 0 END) hoy,
+      SUM(CASE WHEN strftime('%Y-%m', ${local}) = ? THEN 1 ELSE 0 END) mes,
+      COUNT(*) total,
+      SUM(CASE WHEN a.diagnostico IS NULL OR trim(a.diagnostico) = '' THEN 1 ELSE 0 END) sin_dx
+    FROM atenciones a WHERE a.medico_id = ?`).get(hoy, hoy.slice(0, 7), me);
+  const sexo = db.prepare(`SELECT p.sexo, COUNT(DISTINCT p.id) n FROM atenciones a JOIN pacientes p ON p.id = a.paciente_id WHERE a.medico_id = ? GROUP BY p.sexo`).all(me);
+  const fin7 = new Date(new Date(hoy + 'T00:00:00Z').getTime() + 8 * 864e5).toISOString().slice(0, 10);
+  const citas7 = db.prepare("SELECT COUNT(*) n FROM citas WHERE medico_id = ? AND estado = 'Programada' AND fecha_hora >= ? AND fecha_hora < ?").get(me, desde, fin7 + 'T00:00').n;
+  const resumen = { hoy: r1.hoy || 0, mes: r1.mes || 0, total: r1.total || 0, sin_dx: r1.sin_dx || 0, citas7,
+    mujeres: sexo.find((x) => x.sexo === 'F')?.n || 0, hombres: sexo.find((x) => x.sexo === 'M')?.n || 0 };
+  res.json({ mis_pacientes: mis, borradores, citas, urgencias, citas_hoy: citas.filter((c) => c.fecha_hora.startsWith(hoy)).length, por_tipo, ultimas, resumen });
 });
 
 app.post('/api/citas', auth, rol('medico', 'recepcion'), (req, res) => {

@@ -361,7 +361,7 @@ function dlgCita(pac) {
 async function vistaInicio() {
   $('#view').innerHTML = '<div class="inicio"><p class="empty">Cargando tu día…</p></div>';
   let d;
-  try { [d, todos] = await Promise.all([api('/api/inicio?desde=' + encodeURIComponent(localISO())), api('/api/pacientes')]); }
+  try { [d, todos] = await Promise.all([api('/api/inicio?desde=' + encodeURIComponent(localISO()) + '&tz=' + new Date().getTimezoneOffset()), api('/api/pacientes')]); }
   catch (x) { if (x.message !== 'sesion') toast(x.message, true); return; }
   pintarBarra(d);
   const h = new Date().getHours(), saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
@@ -390,7 +390,8 @@ async function vistaInicio() {
     </div>
     <div class="split">
       <section class="box"><h3>Últimas 10 consultas</h3>${d.ultimas.length ? `<table class="stack"><thead><tr><th>Folio</th><th>Paciente</th><th>Tipo</th><th>Fecha</th></tr></thead><tbody>${d.ultimas.map((u) => `<tr class="clic" data-ini="folio" data-pid="${u.paciente_id}"><td class="n"><b>${u.folio}</b></td><td>${esc(u.nombre)} ${esc(u.apellidos)}</td><td>${esc(u.tipo)}</td><td class="n">${fecha(u.fecha)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Cuando abras una atención con folio, aparecerá aquí.</p>'}</section>
-      <section class="box"><h3>Por tipo de atención</h3>${d.por_tipo.length ? (() => { const mx = Math.max(...d.por_tipo.map((x) => x.n)); return d.por_tipo.map((x) => `<div class="bt"><span>${esc(x.tipo)}</span><b>${x.n}</b><i><em class="w${Math.max(1, Math.round((x.n / mx) * 20))}"></em></i></div>`).join(''); })() : '<p class="empty">Sin atenciones todavía.</p>'}</section>
+      <section class="box"><h3>Resumen del consultorio</h3>${[['Consultas de hoy', d.resumen.hoy], ['Consultas de este mes', d.resumen.mes], ['Total de consultas registradas', d.resumen.total], ['Mujeres / hombres', d.resumen.mujeres + ' / ' + d.resumen.hombres], ['Citas en los próximos 7 días', d.resumen.citas7], ['Consultas sin diagnóstico', d.resumen.sin_dx]].map(([l, v]) => `<div class="rs"><span>${l}</span><b>${v}</b></div>`).join('')}
+      <h3 class="mt">Por tipo de atención</h3>${d.por_tipo.length ? (() => { const mx = Math.max(...d.por_tipo.map((x) => x.n)); return d.por_tipo.map((x) => `<div class="bt"><span>${esc(x.tipo)}</span><b>${x.n}</b><i><em class="w${Math.max(1, Math.round((x.n / mx) * 20))}"></em></i></div>`).join(''); })() : '<p class="empty">Sin atenciones todavía.</p>'}</section>
     </div>
     <section class="box" id="bMis"><h3>Mis pacientes <span class="tag">Soy su médico tratante</span></h3>
       ${d.mis_pacientes.length ? `<div class="mispac">${d.mis_pacientes.map((p) => { const e = edad(p.nacimiento), crit = p.area === 'Urgencias' || p.area === 'Terapia intensiva';
@@ -515,7 +516,8 @@ function imprimir(r) {
 
 // ---------- formatos del hospital (indicaciones, laboratorio, imagen, interconsulta, historia clínica) ----------
 const TIPOS_ATENCION = ['Consulta', 'Revisión', 'Certificado médico', 'Curación', 'Ingreso', 'Urgencia', 'Interconsulta', 'Asesoría presupuesto', 'Otro'];
-const FORMATOS = { indicaciones: 'Indicaciones médicas', laboratorio: 'Solicitud de laboratorio', imagen: 'Solicitud de estudios de imagen', interconsulta: 'Nota de interconsulta', historia: 'Historia clínica' };
+const FORMATOS = { receta: 'Receta médica', indicaciones: 'Indicaciones médicas', evolucion: 'Nota de evolución', laboratorio: 'Solicitud de laboratorio', imagen: 'Solicitud de estudios de imagen', interconsulta: 'Nota de interconsulta', historia: 'Historia clínica', egreso: 'Resumen de egreso' };
+const MOTIVOS_EGRESO = ['Alta por mejoría', 'Alta por curación', 'Alta voluntaria', 'Máximo beneficio', 'Traslado a otra unidad', 'Defunción'];
 const LAB = [
   [['Biometría hemática', ['Hemoglobina', 'Reticulocitos', 'Velocidad de S.G.', 'Grupo sanguíneo / Factor Rh', 'Plaquetas', 'T. de protrombina', 'T. parcial de tromboplastina', 'Fibrinógeno']],
    ['Ginecológico', ['Prolactina', 'Hormona luteinizante', 'Folículo estimulante', 'Testosterona', 'Estradiol', 'Progesterona']],
@@ -567,44 +569,100 @@ function vistaFormatos(p) {
   return nueva + (lista || '<p class="empty">Aún no hay atenciones con folio.</p>') + viejas;
 }
 
+// Datos que ya se capturaron en los formatos firmados: llenan solos los siguientes formatos.
+// Del folio actual se toma todo; de visitas anteriores solo lo que no cambia de un día a otro (alergias, medicamentos, ficha).
+function contexto(p, a) {
+  const c = { fuentes: [] }, hayValor = (o) => o && Object.values(o).some((v) => String(v ?? '').trim());
+  const previos = p.atenciones.filter((x) => x.folio < a.folio).sort((x, y) => x.folio - y.folio);
+  for (const x of previos) for (const d of x.documentos) {
+    const v = d.datos;
+    if (v.alergias) c.alergias = v.alergias;
+    if (v.meds?.length) c.meds = v.meds;
+    else if (v.tratamiento?.length) c.meds = v.tratamiento.map((m) => ({ m, d: '', du: '' }));
+  }
+  for (const d of a.documentos) {
+    const v = d.datos; c.fuentes.push(FORMATOS[d.tipo]);
+    if (v.diagnostico) c.dx = v.diagnostico;
+    if (hayValor(v.signos)) c.signos = v.signos;
+    if (v.cama) c.cama = v.cama;
+    if (v.alergias) c.alergias = v.alergias;
+    if (v.meds?.length) c.meds = v.meds;
+    else if (v.tratamiento?.length) c.meds = v.tratamiento.map((m) => { const [mm, dd] = m.split(' — '); return { m: mm, d: dd || '', du: '' }; });
+    const resumen = v.padecimiento || v.resumen || v.cuadro;
+    if (resumen && !/^seguimiento m[eé]dico$/i.test(resumen.trim())) c.resumen = resumen;
+    if (v.exploracion) c.exploracion = v.exploracion;
+    if (v.interconsultado) c.interconsultado = v.interconsultado;
+    if (v.motivo) c.motivo = v.motivo;
+    const est = [];
+    if (v.lab?.length) est.push('Laboratorio: ' + v.lab.map((x) => x.replace(' (cardiaca)', '')).join(', ') + (v.otros_cual ? ', ' + v.otros_cual : ''));
+    if (v.estudios && Array.isArray(v.estudios)) { const im = v.estudios.filter((x) => x.e).map((x) => x.e); if (im.length) est.push('Imagen: ' + im.join(', ')); }
+    else if (typeof v.estudios === 'string' && v.estudios) est.push(v.estudios);
+    if (est.length) c.estudios = [c.estudios, ...est].filter(Boolean).join('\n');
+    if (v.pendientes) c.pendientes = v.pendientes;
+    if (v.dieta) c.dieta = v.dieta;
+    if (v.evolucion) c.evolucion = v.evolucion;
+    if (v.proxima) c.proxima = v.proxima;
+    if (v.observaciones) c.observaciones = v.observaciones;
+    if (v.signos?.peso || v.peso) c.peso = v.peso || v.signos.peso;
+  }
+  return c;
+}
 const faltanDatos = () => ['cedula', 'domicilio', 'universidad'].filter((k) => !me[k]);
 function formularioDoc(p) {
   if (faltanDatos().length) return `<div class="card"><h3>Faltan tus datos para formatos</h3><p>Para emitir formatos con validez, el encabezado debe llevar tu cédula profesional, la institución que expidió tu título y el domicilio del consultorio.</p>
     <div class="row"><button class="btn" data-fmt="perfil">Capturar mis datos</button><button type="button" data-fmt="cancel">Regresar</button></div></div>`;
-  const a = p.atenciones.find((x) => x.id === docForm.aid), t = docForm.tipo, s = a.signos || {};
+  const a = p.atenciones.find((x) => x.id === docForm.aid), t = docForm.tipo, cx = contexto(p, a), s = cx.signos || a.signos || {};
   const hc = ultimoDoc(p, 'historia')?.datos || {};
-  const dx = campo('diagnostico', 'Diagnóstico', a.diagnostico || '');
+  const dx = campo('diagnostico', 'Diagnóstico', cx.dx || a.diagnostico || '');
+  const cama = cx.cama || a.cama || '', alerg = cx.alergias || alergiasTxt(p), meds = cx.meds || medsDe(p, a.id);
+  const aviso = cx.fuentes.length ? `<p class="prellenado">Llenado con lo que ya capturaste en este folio: ${esc([...new Set(cx.fuentes)].join(', '))}. Revisa y ajusta lo que haga falta.</p>` : '';
   let cuerpo = '';
-  if (t === 'indicaciones') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', a.cama || '')}${campo('dieta', 'Dieta', '')}${campo('alergias', 'Alergias / nota', alergiasTxt(p))}</div>
-    <h4>Medicamentos</h4><div>${filasMeds(medsDe(p, a.id))}</div>
+  if (t === 'indicaciones') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('dieta', 'Dieta', cx.dieta || '')}${campo('alergias', 'Alergias / nota', alerg)}</div>
+    <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>
     ${area('otras', 'Otras indicaciones (una por renglón)')}`;
+  const hoyISO = localISO().slice(0, 10);
+  if (t === 'receta') cuerpo = `${dx}<div class="fgrid">${campo('peso', 'Peso (kg)', cx.peso || s.peso || '')}<label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}" min="${hoyISO}"></label></div>
+    <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>${area('observaciones', 'Observaciones o indicaciones generales', cx.observaciones || '')}`;
+  if (t === 'evolucion') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}</div>${area('pendientes', 'Pendientes y plan (de la consulta)', cx.pendientes || '')}${area('evolucion', 'Evolución', cx.evolucion || '')}`;
+  if (t === 'egreso') {
+    const ingreso = p.atenciones.filter((x) => x.tipo === 'Ingreso' && x.folio <= a.folio).pop();
+    const fIng = (ingreso || a).fecha.slice(0, 10);
+    cuerpo = `${campo('diagnostico', 'Diagnóstico de egreso', cx.dx || a.diagnostico || '')}<div class="fgrid"><label>Fecha de ingreso<input type="date" name="ingreso" value="${esc(fIng)}"></label><label>Fecha de egreso<input type="date" name="egreso" value="${hoyISO}"></label>${campo('cama', 'Cama', cama)}<label>Motivo de egreso<select name="motivo">${opts(MOTIVOS_EGRESO)}</select></label></div>
+      ${area('procedimiento', 'Resumen clínico · procedimiento y evolución', cx.evolucion || cx.resumen || '')}${area('pendientes', 'Pendientes y plan', cx.pendientes || '')}
+      <h4>Indicaciones al alta</h4>${campo('dieta', 'Dieta', cx.dieta || '')}${area('cuidados', 'Curación y cuidados')}
+      <div class="fgrid"><label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}"></label>${campo('seguimiento', 'Seguimiento')}</div>
+      ${area('alarma', 'Datos de alarma: acudir a urgencias si presenta', 'Dolor intenso, sangrado o fiebre')}${area('pronostico', 'Pronóstico', 'Reservado a respuesta a tratamiento')}`;
+  }
   if (t === 'laboratorio') cuerpo = `${dx}<div class="labf">${LAB.map((col) => `<div>${col.map(([g, its]) => `<h4>${g}</h4>${its.map((i) => i === '@otros' ? campo('otros_cual', 'Cuál', '') : i === '@cultivo' ? campo('cultivo', 'Cultivo / espécimen', '') : `<label class="chk"><input type="checkbox" name="lab" value="${esc(i)}"> ${esc(i)}</label>`).join('')}`).join('')}</div>`).join('')}</div>`;
-  if (t === 'imagen') cuerpo = `${dx}${[1, 2, 3].map((n) => `<div class="fgrid">${campo('est' + n, 'Estudio solicitado ' + n)}${campo('ind' + n, 'Indicaciones')}</div>`).join('')}${area('cuadro', 'Cuadro clínico', 'Seguimiento médico')}`;
-  if (t === 'interconsulta') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', a.cama || '')}${campo('consultante', 'Servicio consultante', me.especialidad || '')}${campo('interconsultado', 'Servicio interconsultado')}</div>
-    ${area('motivo', 'Motivo de la interconsulta')}${area('resumen', 'Resumen del caso clínico', 'Seguimiento médico')}${area('medicamentos', 'Medicamentos', medsDe(p, a.id).map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales')}`;
+  if (t === 'imagen') cuerpo = `${dx}${[1, 2, 3, 4].map((n) => `<div class="fgrid">${campo('est' + n, 'Estudio solicitado ' + n)}${campo('ind' + n, 'Indicaciones')}</div>`).join('')}${area('cuadro', 'Cuadro clínico', cx.resumen || 'Seguimiento médico')}`;
+  if (t === 'interconsulta') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('consultante', 'Servicio consultante', me.especialidad || '')}${campo('interconsultado', 'Servicio interconsultado', cx.interconsultado || '')}</div>
+    ${area('motivo', 'Motivo de la interconsulta', cx.motivo || '')}${area('resumen', 'Resumen del caso clínico', cx.resumen || 'Seguimiento médico')}${area('medicamentos', 'Medicamentos', meds.map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales', cx.dieta ? 'Dieta: ' + cx.dieta : '')}`;
   if (t === 'historia') {
     const fila = (pre, lista, val = {}) => lista.map((x, i) => `<label class="ant">${esc(x)}<input name="${pre}${i}" value="${esc(val[pre + i] ?? 'NO')}"></label>`).join('');
     cuerpo = `${dx}<h4>Ficha de identificación y hábitos</h4><div class="fgrid">${campo('nacimiento', 'Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '')}${campo('civil', 'Estado civil', hc.civil)}${campo('escolaridad', 'Escolaridad', hc.escolaridad)}${campo('ocupacion', 'Ocupación', hc.ocupacion)}
-      ${campo('procedencia', 'Procedencia', hc.procedencia)}${campo('telefono', 'Teléfono', p.telefono || '')}${campo('tabaquismo', 'Tabaquismo', hc.tabaquismo || 'Negativo')}${campo('alcoholismo', 'Alcoholismo', hc.alcoholismo || 'Negativo')}${campo('actividad', 'Actividad física', hc.actividad || '')}${campo('alergias', 'Alergias', p.alergias.length ? alergiasTxt(p) : 'No')}</div>
+      ${campo('procedencia', 'Procedencia', hc.procedencia)}${campo('telefono', 'Teléfono', p.telefono || '')}${campo('tabaquismo', 'Tabaquismo', hc.tabaquismo || 'Negativo')}${campo('alcoholismo', 'Alcoholismo', hc.alcoholismo || 'Negativo')}${campo('actividad', 'Actividad física', hc.actividad || '')}${campo('alergias', 'Alergias', cx.alergias || (p.alergias.length ? alergiasTxt(p) : 'No'))}</div>
       <h4>Antecedentes · escribe NO o SÍ y el detalle</h4><div class="grid2"><div><b class="mut">Heredofamiliares</b>${fila('h', HEREDO, hc)}</div><div><b class="mut">Personales patológicos</b>${fila('pp', PATOL, hc)}</div></div>
       <div class="fgrid">${campo('quirurgicos', 'Quirúrgicos', hc.quirurgicos || 'NO')}${campo('traumaticos', 'Traumáticos', hc.traumaticos || 'NO')}${campo('transfusiones', 'Transfusiones', hc.transfusiones || 'NO')}</div>
-      ${area('padecimiento', 'Padecimiento actual · motivo de consulta y evolución', 'Seguimiento médico')}
+      ${area('padecimiento', 'Padecimiento actual · motivo de consulta y evolución', cx.resumen || 'Seguimiento médico')}
       ${area('interrogatorio', 'Interrogatorio por aparatos y sistemas', INTERROGATORIO_STD)}
-      <h4>Reverso</h4>${svCampos(s)}${area('exploracion', 'Exploración física', EXPLORACION_STD)}
-      ${area('estudios', 'Estudios solicitados')}${area('pendientes', 'Pendientes y plan')}
-      ${area('tratamiento', 'Tratamiento (un medicamento por renglón)', medsTexto(medsDe(p, a.id)))}${area('reservado', 'Reservado a respuesta a tratamiento')}`;
+      <h4>Reverso</h4>${svCampos(s)}${area('exploracion', 'Exploración física', cx.exploracion || EXPLORACION_STD)}
+      ${area('estudios', 'Estudios solicitados', cx.estudios || '')}${area('pendientes', 'Pendientes y plan', cx.pendientes || '')}
+      ${area('tratamiento', 'Tratamiento (un medicamento por renglón)', medsTexto(meds))}${area('reservado', 'Reservado a respuesta a tratamiento')}`;
   }
   return `<form class="card fdoc" data-form="doc"><h3>${esc(FORMATOS[t])} <span class="tag">Folio ${a.folio}</span></h3>
     <p class="mut">${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u}. Al firmar, el formato queda guardado sin cambios y se abre para imprimir.</p>
-    ${cuerpo}<div class="row"><button class="btn">Firmar e imprimir</button><button type="button" data-fmt="cancel">Cancelar</button></div></form>`;
+    ${aviso}${cuerpo}<div class="row"><button class="btn">Firmar e imprimir</button><button type="button" data-fmt="cancel">Cancelar</button></div></form>`;
 }
 
 function datosDoc(t, f) {
   const g = (k) => (f.get(k) || '').trim();
   const d = { diagnostico: g('diagnostico') };
   if (t === 'indicaciones') Object.assign(d, { signos: leerSv(f), cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
+  if (t === 'receta') Object.assign(d, { peso: g('peso'), proxima: g('proxima'), meds: leerMeds(f), observaciones: g('observaciones') });
+  if (t === 'evolucion') Object.assign(d, { signos: leerSv(f), cama: g('cama'), pendientes: g('pendientes'), evolucion: g('evolucion') });
+  if (t === 'egreso') { for (const k of ['ingreso', 'egreso', 'cama', 'motivo', 'procedimiento', 'pendientes', 'dieta', 'cuidados', 'proxima', 'seguimiento', 'alarma', 'pronostico']) d[k] = g(k); }
   if (t === 'laboratorio') Object.assign(d, { lab: f.getAll('lab'), otros_cual: g('otros_cual'), cultivo: g('cultivo') });
-  if (t === 'imagen') Object.assign(d, { estudios: [1, 2, 3].map((n) => ({ e: g('est' + n), i: g('ind' + n) })), cuadro: g('cuadro') });
+  if (t === 'imagen') Object.assign(d, { estudios: [1, 2, 3, 4].map((n) => ({ e: g('est' + n), i: g('ind' + n) })), cuadro: g('cuadro') });
   if (t === 'interconsulta') Object.assign(d, { signos: leerSv(f), cama: g('cama'), consultante: g('consultante'), interconsultado: g('interconsultado'), motivo: g('motivo'), resumen: g('resumen'), medicamentos: g('medicamentos'), medidas: g('medidas') });
   if (t === 'historia') {
     for (const k of ['nacimiento', 'civil', 'escolaridad', 'ocupacion', 'procedencia', 'telefono', 'tabaquismo', 'alcoholismo', 'actividad', 'alergias', 'quirurgicos', 'traumaticos', 'transfusiones', 'padecimiento', 'interrogatorio', 'exploracion', 'estudios', 'pendientes', 'reservado']) d[k] = g(k);
@@ -613,7 +671,10 @@ function datosDoc(t, f) {
   }
   if (t === 'laboratorio' && !d.lab.length && !d.otros_cual && !d.cultivo) throw new Error('Marca al menos un estudio');
   if (t === 'indicaciones' && !d.meds.length && !d.otras.length) throw new Error('Agrega al menos un medicamento o una indicación');
-  if (t === 'indicaciones' && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
+  if ((t === 'indicaciones' || t === 'receta') && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
+  if (t === 'receta' && !d.meds.length) throw new Error('Agrega al menos un medicamento');
+  if (t === 'evolucion' && !d.evolucion) throw new Error('Escribe la evolución');
+  if (t === 'egreso' && (!d.procedimiento || !d.egreso)) throw new Error('El resumen de egreso necesita fecha de egreso y resumen clínico');
   if (t === 'imagen' && !d.estudios.some((x) => x.e)) throw new Error('Escribe al menos un estudio');
   return d;
 }
@@ -623,7 +684,7 @@ const fmtFecha = (iso) => { const d = new Date(iso); return { f: `${pad2(d.getDa
 const up = (v) => esc(String(v ?? '').toUpperCase());
 const celda = (l, v, c = '') => `<div class="ce ${c}"><label>${l}</label><div class="v">${v || '&nbsp;'}</div></div>`;
 function encabezado(m) {
-  const linea = [m.profesion, m.universidad, m.cedula && 'Céd. Prof. ' + m.cedula, m.reg_ssa && 'REG. S.S.A. ' + m.reg_ssa].filter(Boolean).map(esc).join(' · ');
+  const linea = [m.profesion, m.universidad, m.cedula_esp && m.especialidad && 'Especialidad en ' + m.especialidad, m.cedula && 'Céd. Prof. ' + m.cedula, m.cedula_esp && 'Céd. Esp. ' + m.cedula_esp, m.reg_ssa && 'REG. S.S.A. ' + m.reg_ssa].filter(Boolean).map(esc).join(' · ');
   return `<div class="fh"><img src="/img/logo.png" alt=""><div class="dr"><b>${up(m.nombre)}</b><small>${linea}</small></div>
     <div class="hs">HOSPITAL DE<small>ESPECIALIDADES MÉDICAS</small>AHUALULCO</div></div>`;
 }
@@ -647,6 +708,28 @@ function hojaDoc(p, a, doc) {
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Dieta', up(d.dieta))}${celda('Alergias / nota', up(d.alergias))}</div>
     <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}${x.du ? ' · ' + up(x.du) : ''}`), 5)}
     <div class="st">Otras indicaciones</div>${renglones(d.otras.map(up), 9)}${firma(m)}${pie(m)}</section>`;
+  const dmy = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+  if (t === 'receta') {
+    const e = edad(p.nacimiento), fh = fmtFecha(d.fecha);
+    const filas = [...d.meds]; while (filas.length < 4) filas.push({ m: '', d: '', du: '' });
+    return `<section class="hoja receta">${encabezado(m)}<div class="gr grx">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Fecha', fh.f, 'c')}${celda('Peso (kg)', esc(d.peso), 'c')}</div>${diag(d)}
+      <div class="rx2"><div><table class="rxt"><thead><tr><th>Medicamento</th><th>Indicación</th></tr></thead><tbody>${filas.map((x) => `<tr><td><b>${up(x.m) || '&nbsp;'}</b></td><td>${up(x.d)}${x.du ? ' · ' + up(x.du) : ''}</td></tr>`).join('')}</tbody></table>
+        <div class="rxobs">${esc(d.observaciones || '').replace(/\n/g, '<br>') || '&nbsp;'}</div></div>
+        <div class="rxlado"><div class="pc2"><label>Próxima cita</label><b>${dmy(d.proxima) || '&nbsp;'}</b></div><p class="traer">Favor de traer esta receta en su próxima consulta.</p>${firma(m)}</div></div>${pie(m)}</section>`;
+  }
+  if (t === 'evolucion') return `<section class="hoja">${cab()}${banda('NOTA DE EVOLUCIÓN')}${svFila(d.signos)}
+    <div class="gr gpl">${celda('Cama', up(d.cama))}${celda('Pendientes y plan (de la consulta)', up(d.pendientes))}</div>
+    <div class="st">Evolución</div>${caja('', d.evolucion, 'alto xl')}${firma(m)}${pie(m)}</section>`;
+  if (t === 'egreso') {
+    const dias = d.ingreso && d.egreso ? Math.max(0, Math.round((new Date(d.egreso) - new Date(d.ingreso)) / 864e5)) : '';
+    return `<section class="hoja eg">${cab()}${banda('RESUMEN DE EGRESO')}<div class="st">Estancia</div>
+      <div class="gr g4">${celda('Fecha de ingreso', dmy(d.ingreso), 'c az')}${celda('Fecha de egreso', dmy(d.egreso), 'c az')}${celda('Estancia (días)', `<b>${dias}</b>`, 'c')}${celda('Cama', up(d.cama), 'c az')}</div>
+      <div class="st">Diagnósticos y motivo de egreso</div><div class="gr g2">${celda('Diagnóstico de egreso', `<b>${up(d.diagnostico)}</b>`)}${celda('Motivo de egreso', up(d.motivo), 'az')}</div>
+      <div class="st">Resumen clínico</div>${caja('Procedimiento y evolución', String(d.procedimiento || '').toUpperCase(), 'alto az')}${caja('Pendientes y plan', String(d.pendientes || '').toUpperCase(), 'med')}
+      <div class="st">Indicaciones al alta</div>${caja('Dieta', String(d.dieta || '').toUpperCase(), 'az')}${caja('Curación y cuidados', String(d.cuidados || '').toUpperCase(), 'med az')}
+      <div class="gr g2">${celda('Próxima cita', dmy(d.proxima), 'c')}${celda('Seguimiento', up(d.seguimiento))}</div>
+      ${caja('Datos de alarma: acudir a urgencias si presenta', String(d.alarma || '').toUpperCase(), 'med az')}<div class="st">Pronóstico</div>${caja('', d.pronostico, 'med')}${firma(m)}${pie(m)}</section>`;
+  }
   if (t === 'laboratorio') {
     const sel = new Set(d.lab);
     const it = (i) => i === '@otros' ? `<div class="it tx">Cuál: <b>${up(d.otros_cual)}</b></div>` : i === '@cultivo' ? `<div class="it tx">Cultivo / espécimen: <b>${up(d.cultivo)}</b></div>` : `<div class="it${sel.has(i) ? ' on' : ''}">${sel.has(i) ? '☑' : '☐'} ${esc(i.replace(' (cardiaca)', ''))}</div>`;
@@ -738,7 +821,7 @@ dlgForm.addEventListener('click', async (e) => {
     if (c === 'pass') return cambiarPassword(false);
     if (c === 'perfil') return openDlg(`<h3>Mis datos para formatos</h3><p class="mut">Aparecen en el encabezado, la firma y el pie de todos tus formatos impresos.</p>
       <label>Nombre como aparece en los formatos<input value="${esc(me.nombre)}" disabled></label>
-      <div class="fgrid"><label>Profesión<input name="profesion" value="${esc(me.profesion || '')}" placeholder="Médico Cirujano"></label><label>Cédula profesional<input name="cedula" value="${esc(me.cedula || '')}"></label><label>REG. S.S.A.<input name="reg_ssa" value="${esc(me.reg_ssa || '')}"></label></div>
+      <div class="fgrid"><label>Profesión<input name="profesion" value="${esc(me.profesion || '')}" placeholder="Médico Cirujano"></label><label>Cédula profesional<input name="cedula" value="${esc(me.cedula || '')}"></label><label>Cédula de especialidad<input name="cedula_esp" value="${esc(me.cedula_esp || '')}"></label><label>REG. S.S.A.<input name="reg_ssa" value="${esc(me.reg_ssa || '')}"></label></div>
       <label>Universidad<input name="universidad" value="${esc(me.universidad || '')}"></label>
       <div class="fgrid"><label>Teléfono<input name="telefono" value="${esc(me.telefono || '')}"></label><label>Correo (opcional)<input name="correo" type="email" value="${esc(me.correo || '')}"></label></div>
       <label>Domicilio del consultorio<input name="domicilio" value="${esc(me.domicilio || '')}" placeholder="Calle, número, C.P., municipio"></label>
