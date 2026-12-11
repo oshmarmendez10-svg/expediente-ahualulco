@@ -176,6 +176,19 @@ app.put('/api/me/nombre', auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// Cambiar el nombre de usuario con el que se entra. Pide la contraseña actual.
+app.put('/api/me/usuario', auth, async (req, res) => {
+  const nuevo = String(req.body?.usuario || '').trim().toLowerCase();
+  if (!/^[a-z0-9ñ._-]{2,30}$/.test(nuevo)) return err(res, 400, 'Usa de 2 a 30 caracteres: letras, números, punto, guion o guion bajo, sin espacios');
+  if (!(await bcrypt.compare(String(req.body?.password || ''), req.user.hash))) return err(res, 401, 'La contraseña no es correcta');
+  if (nuevo === req.user.usuario) return res.json({ ok: true, usuario: nuevo });
+  const otro = q.usuarioPorNombre.get(nuevo);
+  if (otro) return err(res, 409, 'Ese nombre de usuario ya lo tiene otra persona');
+  db.prepare('UPDATE usuarios SET usuario = ? WHERE id = ?').run(nuevo, req.user.id);
+  log(req, 'Cambió su nombre de usuario', null, `${req.user.usuario} → ${nuevo}`);
+  res.json({ ok: true, usuario: nuevo });
+});
+
 app.put('/api/me/perfil', auth, rol('medico'), (req, res) => {
   const b = req.body || {};
   db.prepare('UPDATE usuarios SET profesion=?, universidad=?, cedula=?, cedula_esp=?, reg_ssa=?, telefono=?, domicilio=?, correo=? WHERE id=?')
@@ -249,8 +262,11 @@ function datosPaciente(b, parcial) {
   if (!parcial) {
     if (!d.nombre || !d.apellidos || !d.nacimiento || !['F', 'M', 'X'].includes(d.sexo)) return { error: 'Nombre, apellidos, fecha de nacimiento y sexo son obligatorios' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.nacimiento)) return { error: 'Fecha de nacimiento no válida' };
-    if (!d.curp) return { error: 'La CURP es obligatoria: identifica a cada paciente' };
-    if (!CURP_RE.test(d.curp)) return { error: 'La CURP no es válida: deben ser 18 caracteres (ej. PEGL850101HSPRRS09)' };
+    // Sin CURP solo si se marca explícitamente (urgencia, paciente inconsciente o sin documentos); queda pendiente.
+    const sinCurp = b.sin_curp === true || b.sin_curp === 'on' || b.sin_curp === 'true';
+    if (sinCurp) d.curp = null;
+    else if (!d.curp) return { error: 'La CURP es obligatoria: identifica a cada paciente. Si no la tiene por ahora, marca «Sin CURP por ahora».' };
+    else if (!CURP_RE.test(d.curp)) return { error: 'La CURP no es válida: deben ser 18 caracteres (ej. PEGL850101HSPRRS09)' };
   }
   if (!AREAS.includes(d.area)) return { error: 'Área no válida' };
   if (!d.consentimiento_privacidad) return { error: 'Falta registrar que el paciente aceptó el aviso de privacidad' };
@@ -804,12 +820,23 @@ if (fs.existsSync(archUsuarios)) {
   // Datos profesionales iniciales: van en la variable PERFILES_INICIALES (JSON {usuario:{...}}), nunca en el repositorio.
   let perfiles = {};
   try { perfiles = JSON.parse(process.env.PERFILES_INICIALES || '{}'); } catch { console.warn('PERFILES_INICIALES no es JSON válido'); }
+  // Cada cuenta inicial se da de alta una sola vez y se recuerda por su id: si el médico cambia su
+  // nombre de usuario, la cuenta con el nombre original no se vuelve a crear.
+  db.exec('CREATE TABLE IF NOT EXISTS altas_iniciales (usuario TEXT PRIMARY KEY, usuario_id INTEGER NOT NULL)');
+  const alta = db.prepare('SELECT usuario_id FROM altas_iniciales WHERE usuario = ?');
+  const marca = db.prepare('INSERT OR IGNORE INTO altas_iniciales (usuario, usuario_id) VALUES (?, ?)');
   for (const u of JSON.parse(fs.readFileSync(archUsuarios, 'utf8'))) {
     u.perfil = perfiles[u.usuario];
-    if (!q.usuarioPorNombre.get(u.usuario)) { ins.run(u.usuario, u.nombre, u.rol, u.especialidad || null, u.cedula || null, u.hash); n++; }
-    if (u.perfil) {
+    let uid = alta.get(u.usuario)?.usuario_id;
+    if (!uid) {
+      const ya = q.usuarioPorNombre.get(u.usuario);
+      if (ya) uid = ya.id; else { uid = Number(ins.run(u.usuario, u.nombre, u.rol, u.especialidad || null, u.cedula || null, u.hash).lastInsertRowid); n++; }
+      marca.run(u.usuario, uid);
+    }
+    const act = q.usuarioPorId.get(uid);
+    if (u.perfil && act) {
       // Completa solo los campos vacíos: nunca pisa lo que el médico ya capturó en Mi cuenta.
-      const act = q.usuarioPorNombre.get(u.usuario), cambios = {};
+      const cambios = {};
       for (const [k, v] of Object.entries(u.perfil)) {
         if (k === 'nombre') { if (act.nombre === u.nombre) cambios.nombre = v; } else if (!act[k]) cambios[k] = v;
       }

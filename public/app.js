@@ -229,7 +229,7 @@ function render() {
     : p.alergias.length ? `<div class="alg">Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
     : '<div class="alg none">Sin alergias registradas</div>';
   $('#view').innerHTML = `<section class="ph"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
-    <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span><span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
+    <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span>${p.curp ? '' : '<span class="tag u" title="Complétala en Datos del paciente">CURP pendiente</span>'}<span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
     ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
@@ -346,7 +346,7 @@ const rxFila = () => `<div class="rxitem"><label>Medicamento<input name="medicam
 function camposPaciente(p = {}) {
   return `<div class="fgrid"><label>Nombre(s)<input name="nombre" required value="${esc(p.nombre || '')}"></label><label>Apellidos<input name="apellidos" required value="${esc(p.apellidos || '')}"></label>
     <label>Fecha de nacimiento<input type="date" name="nacimiento" required value="${esc(p.nacimiento || '')}"></label><label>Sexo<select name="sexo" required>${opts([['', '—'], ['F', 'Femenino'], ['M', 'Masculino'], ['X', 'Otro']], p.sexo)}</select></label>
-    <label>CURP<input name="curp" class="mayus" required minlength="18" maxlength="18" pattern="[A-Za-z]{4}[0-9]{6}[HMXhmx][A-Za-zÑñ]{5}[A-Za-z0-9][0-9]" title="18 caracteres, ej. PEGL850101HSPRRS09" autocomplete="off" value="${esc(p.curp || '')}"></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
+    <label>CURP<input name="curp" class="mayus" ${p.id && !p.curp ? 'disabled' : 'required'} minlength="18" maxlength="18" pattern="[A-Za-z]{4}[0-9]{6}[HMXhmx][A-Za-zÑñ]{5}[A-Za-z0-9][0-9]" title="18 caracteres, ej. PEGL850101HSPRRS09" autocomplete="off" value="${esc(p.curp || '')}"><span class="chk sincurp"><input type="checkbox" name="sin_curp" data-sincurp ${p.id && !p.curp ? 'checked' : ''}> Sin CURP por ahora (urgencia o sin documentos)</span></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
     <label>Teléfono<input name="telefono" value="${esc(p.telefono || '')}"></label><label>Contacto de emergencia<input name="contacto_emergencia" value="${esc(p.contacto_emergencia || '')}"></label>
     <label>Área<select name="area">${opts(AREAS, p.area || 'Consulta externa')}</select></label><label>Cama<input name="cama" value="${esc(p.cama || '')}"></label>
     <label>Especialidad<input name="especialidad" list="listaEsp" maxlength="80" autocomplete="off" placeholder="Elige de la lista o escribe otra" value="${esc(p.especialidad || '')}"><datalist id="listaEsp">${ESPECIALIDADES.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
@@ -354,7 +354,14 @@ function camposPaciente(p = {}) {
     <label>Domicilio<input name="direccion" value="${esc(p.direccion || '')}"></label>
     <label class="chk"><input type="checkbox" name="consentimiento_privacidad" ${p.consentimiento_privacidad ? 'checked' : ''}> El paciente o su representante recibió y aceptó el aviso de privacidad</label>`;
 }
-const datosForm = (f) => { const o = Object.fromEntries(f); o.consentimiento_privacidad = f.has('consentimiento_privacidad'); return o; };
+const datosForm = (f) => { const o = Object.fromEntries(f); o.consentimiento_privacidad = f.has('consentimiento_privacidad'); o.sin_curp = f.has('sin_curp'); return o; };
+// Al marcar «Sin CURP por ahora» el campo deja de ser obligatorio y se bloquea.
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-sincurp]')) return;
+  const c = e.target.closest('label').querySelector('[name=curp]');
+  c.disabled = e.target.checked; c.required = !e.target.checked; if (e.target.checked) c.value = '';
+  else c.focus();
+});
 
 async function formPaciente(desdeInicio) {
   if (!medicos.length) medicos = await api('/api/medicos').catch(() => []);
@@ -1038,12 +1045,15 @@ function miCuenta() {
   openDlg(`<h3>Mi cuenta</h3><dl><dt>Usuario</dt><dd>${esc(me.usuario)}</dd><dt>Nombre</dt><dd>${esc(me.nombre)}</dd><dt>Perfil</dt><dd>${ROLES[me.rol]}</dd>${me.cedula ? `<dt>Cédula</dt><dd>${esc(me.cedula)}</dd>` : ''}
     <dt>Verificación en dos pasos</dt><dd>${me.totp_activo ? 'Activa' : 'Inactiva'}</dd></dl>
     ${me.rol === 'medico' ? '<div class="row"><button type="button" class="btn" data-cta="perfil">Mis datos para formatos</button></div>' : ''}
-    <div class="row"><button type="button" data-cta="nombre">Cambiar mi nombre</button><button type="button" data-cta="pass">Cambiar contraseña</button><button type="button" data-cta="${me.totp_activo ? 'totpOff' : 'totpOn'}">${me.totp_activo ? 'Desactivar' : 'Activar'} verificación en dos pasos</button></div>`, null, { cancel: 'Cerrar' });
+    <div class="row"><button type="button" data-cta="usuario">Cambiar nombre de usuario</button><button type="button" data-cta="nombre">Cambiar mi nombre</button><button type="button" data-cta="pass">Cambiar contraseña</button><button type="button" data-cta="${me.totp_activo ? 'totpOff' : 'totpOn'}">${me.totp_activo ? 'Desactivar' : 'Activar'} verificación en dos pasos</button></div>`, null, { cancel: 'Cerrar' });
 }
 dlgForm.addEventListener('click', async (e) => {
   const c = e.target.closest('[data-cta]')?.dataset.cta; if (!c) return;
   try {
     if (c === 'pass') return cambiarPassword(false);
+    if (c === 'usuario') return openDlg(`<h3>Cambiar nombre de usuario</h3><p class="mut">Es con lo que entras al sistema. Tu contraseña no cambia. Ahora entras como <b>${esc(me.usuario)}</b>.</p>
+      <label>Nuevo nombre de usuario<input name="usuario" required minlength="2" maxlength="30" pattern="[A-Za-z0-9ñÑ._\-]+" title="Letras, números, punto, guion o guion bajo, sin espacios" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(me.usuario)}"></label>
+      <label>Tu contraseña actual<input type="password" name="password" required autocomplete="current-password"></label>`, async (f) => { const r = await api('/api/me/usuario', { method: 'PUT', body: { usuario: f.get('usuario'), password: f.get('password') } }); await cargarMe(); toast(`Ahora entras como ${r.usuario}`); }, { ok: 'Guardar' });
     if (c === 'nombre') return openDlg(`<h3>Cambiar mi nombre</h3><p class="mut">Así aparece en tus notas, formatos y firma. Escríbelo como quieres que se imprima, por ejemplo: Dr. Francisco Méndez Pérez.</p>
       <label>Nombre completo<input name="nombre" required minlength="3" value="${esc(me.nombre)}"></label>`, async (f) => { await api('/api/me/nombre', { method: 'PUT', body: { nombre: f.get('nombre') } }); await cargarMe(); toast('Nombre actualizado'); });
     if (c === 'perfil') return openDlg(`<h3>Mis datos para formatos</h3><p class="mut">Aparecen en el encabezado, la firma y el pie de todos tus formatos impresos.</p>
