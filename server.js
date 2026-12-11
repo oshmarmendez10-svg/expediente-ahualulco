@@ -787,9 +787,21 @@ const archUsuarios = path.join(__dirname, 'usuarios-iniciales.json');
 if (fs.existsSync(archUsuarios)) {
   const ins = db.prepare('INSERT INTO usuarios (usuario, nombre, rol, especialidad, cedula, hash, cambiar_password) VALUES (?,?,?,?,?,?,0)');
   let n = 0;
+  // Datos profesionales iniciales: van en la variable PERFILES_INICIALES (JSON {usuario:{...}}), nunca en el repositorio.
+  let perfiles = {};
+  try { perfiles = JSON.parse(process.env.PERFILES_INICIALES || '{}'); } catch { console.warn('PERFILES_INICIALES no es JSON válido'); }
   for (const u of JSON.parse(fs.readFileSync(archUsuarios, 'utf8'))) {
-    if (q.usuarioPorNombre.get(u.usuario)) continue;
-    ins.run(u.usuario, u.nombre, u.rol, u.especialidad || null, u.cedula || null, u.hash); n++;
+    u.perfil = perfiles[u.usuario];
+    if (!q.usuarioPorNombre.get(u.usuario)) { ins.run(u.usuario, u.nombre, u.rol, u.especialidad || null, u.cedula || null, u.hash); n++; }
+    if (u.perfil) {
+      // Completa solo los campos vacíos: nunca pisa lo que el médico ya capturó en Mi cuenta.
+      const act = q.usuarioPorNombre.get(u.usuario), cambios = {};
+      for (const [k, v] of Object.entries(u.perfil)) {
+        if (k === 'nombre') { if (act.nombre === u.nombre) cambios.nombre = v; } else if (!act[k]) cambios[k] = v;
+      }
+      const ks = Object.keys(cambios);
+      if (ks.length) { db.prepare(`UPDATE usuarios SET ${ks.map((k) => k + '=?').join(',')} WHERE id=?`).run(...ks.map((k) => cambios[k]), act.id); registrar({ usuario: 'sistema', accion: 'Datos profesionales iniciales', detalle: u.usuario }); }
+    }
   }
   if (n) { registrar({ usuario: 'sistema', accion: 'Alta de usuarios iniciales', detalle: `${n} usuarios` }); console.log(`Usuarios iniciales creados: ${n}`); }
 }

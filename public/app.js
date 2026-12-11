@@ -898,7 +898,14 @@ function vistaPrevia(html, { dos = false } = {}) {
     <div class="hojaprev"><div class="fmt" id="prevFmt">${armar(false)}</div></div>`,
   async (f) => { imprimirHtml(armar(f.has('dos'))); return false; }, { ok: 'Imprimir', cancel: 'Cerrar' });
   dlg.addEventListener('close', () => dlg.classList.remove('ancho'), { once: true });
-  dlgForm.querySelector('[data-dos]')?.addEventListener('change', (e) => { $('#prevFmt').innerHTML = armar(e.target.checked); });
+  // La receta es media hoja: en pantalla se amplía para llenar el ancho de la vista previa.
+  const ajustar = () => {
+    const fmt = $('#prevFmt'); if (!dos || !fmt) return;
+    fmt.style.zoom = 1; const caja = fmt.parentElement.clientWidth - 36;
+    fmt.style.zoom = Math.max(0.3, Math.min(1.6, caja / fmt.offsetWidth)).toFixed(3);
+  };
+  if (dos) { dlg.classList.add('grande'); dlg.addEventListener('close', () => dlg.classList.remove('grande'), { once: true }); requestAnimationFrame(ajustar); addEventListener('resize', ajustar); dlg.addEventListener('close', () => removeEventListener('resize', ajustar), { once: true }); }
+  dlgForm.querySelector('[data-dos]')?.addEventListener('change', (e) => { $('#prevFmt').innerHTML = armar(e.target.checked); ajustar(); });
 }
 function hojaNota(p, n) {
   const m = { nombre: n.autor, profesion: n.profesion, universidad: n.universidad, cedula: n.cedula, cedula_esp: n.cedula_esp, reg_ssa: n.reg_ssa, telefono: n.telefono, domicilio: n.domicilio, correo: n.correo, especialidad: n.esp_autor };

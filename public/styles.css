@@ -486,3 +486,7 @@ dialog.ancho{max-width:min(940px,96vw)}
 .fmt .hoja.receta .pie{margin-top:3mm}
 .fmt .hoja.receta{max-height:none;break-inside:avoid}
 .fmt .corte{margin:3mm 0}
+dialog.ancho.grande{max-width:min(1280px,98vw);width:98vw}
+dialog.grande .hojaprev{max-height:calc(100vh - 300px);padding:12px}
+dialog.grande .hojaprev .fmt{max-width:none;width:200mm}
+.fmt .rxlado .firma .raya{width:auto;max-width:100%}
