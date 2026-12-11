@@ -985,7 +985,7 @@ dlgForm.addEventListener('click', async (e) => {
       <label>Universidad<input name="universidad" value="${esc(me.universidad || '')}"></label>
       <div class="fgrid"><label>Teléfono<input name="telefono" value="${esc(me.telefono || '')}"></label><label>Correo (opcional)<input name="correo" type="email" value="${esc(me.correo || '')}"></label></div>
       <label>Domicilio del consultorio<input name="domicilio" value="${esc(me.domicilio || '')}" placeholder="Calle, número, C.P., municipio"></label>
-      <p class="mut">El nombre lo cambia el administrador.</p>`,
+      <p class="mut">El nombre se cambia en Mi cuenta → Cambiar mi nombre.</p>`,
       async (f) => { await api('/api/me/perfil', { method: 'PUT', body: Object.fromEntries(f) }); await cargarMe(); toast('Datos guardados'); if (ch && cur) setTimeout(render, 0); });
     if (c === 'totpOn') {
       const r = await api('/api/me/totp/preparar', { method: 'POST' });
