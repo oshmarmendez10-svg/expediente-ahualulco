@@ -782,7 +782,7 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   const cama = cx.cama || a.cama || '', alerg = cx.alergias || alergiasTxt(p), meds = cx.meds || medsDe(p, a.id);
   const aviso = cx.fuentes.length ? `<p class="prellenado">Llenado con lo que ya capturaste en este folio: ${esc([...new Set(cx.fuentes)].join(', '))}. Revisa y ajusta lo que haga falta.</p>` : '';
   let cuerpo = '';
-  if (t === 'indicaciones') cuerpo = `${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('dieta', 'Dieta', cx.dieta || '')}${campo('alergias', 'Alergias / nota', alerg)}</div>
+  if (t === 'indicaciones') cuerpo = `<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('dieta', 'Dieta', cx.dieta || '')}${campo('alergias', 'Alergias / nota', alerg)}</div>
     ${area('soluciones', 'Soluciones (una por renglón)', '', '', 'Ej. Solución Hartmann 250 mililitros para 4 horas')}
     <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>
     ${area('otras', 'Otras indicaciones y cuidados (una por renglón)', '', '', 'Ej. Tomar biometría hemática\nPasar a quirófano')}<h4>Diagnóstico</h4>${dx}`;
@@ -827,7 +827,7 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
 function datosDoc(t, f) {
   const g = (k) => (f.get(k) || '').trim();
   const d = { diagnostico: g('diagnostico') };
-  if (t === 'indicaciones') Object.assign(d, { signos: leerSv(f), cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), soluciones: g('soluciones').split('\n').map((x) => x.trim()).filter(Boolean), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
+  if (t === 'indicaciones') Object.assign(d, { cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), soluciones: g('soluciones').split('\n').map((x) => x.trim()).filter(Boolean), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
   if (t === 'receta') Object.assign(d, { peso: g('peso'), proxima: g('proxima'), meds: leerMeds(f), observaciones: g('observaciones') });
   if (t === 'evolucion') Object.assign(d, { signos: leerSv(f), cama: g('cama'), pendientes: g('pendientes'), evolucion: g('evolucion'), resultados: g('resultados'), tratamiento: g('tratamiento'), pronostico: g('pronostico') });
   if (t === 'egreso') { for (const k of ['ingreso', 'egreso', 'cama', 'motivo', 'procedimiento', 'manejo', 'factores', 'pendientes', 'dieta', 'cuidados', 'proxima', 'seguimiento', 'alarma', 'pronostico']) d[k] = g(k); }
@@ -878,7 +878,7 @@ const banda = (t) => `<div class="band">${t}</div>`;
 function hojaDoc(p, a, doc) {
   const d = { ...doc.datos, fecha: doc.fecha }, m = d.medico || {}, t = doc.tipo;
   const cab = (lab) => encabezado(m) + filaPaciente(p, a, d, lab) + diag(d);
-  if (t === 'indicaciones') return `<section class="hoja">${cab()}${banda('INDICACIONES MÉDICAS')}${svFila(d.signos)}
+  if (t === 'indicaciones') return `<section class="hoja">${cab()}${banda('INDICACIONES MÉDICAS')}
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Dieta', up(d.dieta))}${celda('Alergias / nota', up(d.alergias))}</div>
     ${d.soluciones ? `<div class="st">Soluciones</div>${renglones(d.soluciones.map(up), 4)}` : ''}
     <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}${x.du ? ' · ' + up(x.du) : ''}`), d.soluciones ? 5 : 5)}
