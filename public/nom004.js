@@ -9,8 +9,9 @@
   const TRATAMIENTO = ['tratamiento', 'Tratamiento e indicaciones médicas', 'area', 1, 'Medicamentos con dosis, vía de administración y periodicidad. Ej. Metformina 850 miligramos, vía oral, cada 12 horas'];
   const RESUMEN = ['resumen', 'Resumen del interrogatorio, exploración física y, en su caso, estado mental', 'area', 1];
   const EVOLUCION = { ref: 'NOM-004 · 6.2 nota de evolución', campos: [
-    ['evolucion', 'Evolución y actualización del cuadro clínico', 'area', 1, 'Incluye, si aplica, consumo y dependencia de tabaco, alcohol u otras sustancias psicoactivas'],
-    [...SV, 0], RESULTADOS, DX, PRONOSTICO, TRATAMIENTO] };
+    ['interrogatorio', 'Interrogatorio: evolución y actualización del cuadro clínico', 'area', 1, 'Síntomas, evolución desde la última valoración y, si aplica, consumo y dependencia de tabaco, alcohol u otras sustancias psicoactivas'],
+    [...SV, 0],
+    ['exploracion', 'Exploración física', 'area', 1, 'Habitus exterior, cabeza y cuello, tórax, abdomen, extremidades, neurológico'], RESULTADOS, DX, PRONOSTICO, TRATAMIENTO] };
 
   const NOTAS = {
     'Nota de evolución': EVOLUCION,

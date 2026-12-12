@@ -283,8 +283,9 @@ function formNota(p, n) {
   const tipo = n ? n.tipo : notaTipo, def = NOM004.NOTAS[tipo] || NOM004.NOTAS['Nota de evolución'];
   let c = {};
   try { c = n?.campos ? JSON.parse(n.campos) : {}; } catch {}
-  if (n && !n.campos) c = { evolucion: n.subjetivo, resumen: n.subjetivo, diagnostico: n.diagnostico, tratamiento: n.plan, plan: n.plan, pronostico: n.pronostico };
+  if (n && !n.campos) c = { interrogatorio: n.subjetivo, exploracion: n.objetivo, resumen: n.subjetivo, diagnostico: n.diagnostico, tratamiento: n.plan, plan: n.plan, pronostico: n.pronostico };
   const hoy = p.signos[0] && p.signos[0].fecha.slice(0, 10) === new Date().toISOString().slice(0, 10) ? p.signos[0] : null;
+  if (c.evolucion && c.interrogatorio === undefined) c.interrogatorio = c.evolucion;
   const sv = c.signos || (hoy ? { ta: hoy.ta, fc: hoy.fc, fr: hoy.fr, temp: hoy.temp, sat: hoy.sat, peso: hoy.peso, talla: hoy.talla } : {});
   const ob = (x) => x ? ' <span class="ob" title="Obligatorio para firmar">*</span>' : '';
   const campos = def.campos.map(([k, l, t, req, ayuda = '', ini = '']) => {
@@ -325,7 +326,9 @@ function seccionesNota(n) {
   let c = null; try { c = n.campos ? JSON.parse(n.campos) : null; } catch {}
   const def = NOM004.NOTAS[n.tipo];
   if (!c || !def) return null;
-  return def.campos.map(([k, l, t]) => [k, l, t, t === 'signos' ? svTexto(c.signos) : (t === 'fecha' && c[k] ? c[k].split('-').reverse().join('/') : c[k])]).filter((x) => x[3]);
+  // Notas firmadas antes de separar interrogatorio y exploración conservan su apartado de evolución.
+  const viejo = c.evolucion && !def.campos.some(([k]) => k === 'evolucion') ? [['evolucion', 'Evolución y actualización del cuadro clínico', 'area', c.evolucion]] : [];
+  return viejo.concat(def.campos.map(([k, l, t]) => [k, l, t, t === 'signos' ? svTexto(c.signos) : (t === 'fecha' && c[k] ? c[k].split('-').reverse().join('/') : c[k])])).filter((x) => x[3]);
 }
 
 const VISTAS = {

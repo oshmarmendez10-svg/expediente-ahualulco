@@ -412,8 +412,8 @@ function camposNota(b) {
     }
     const sv = c.signos ? NOM004.SIGNOS.filter(([x]) => c.signos[x]).map(([x, l]) => `${l} ${c.signos[x]}`).join(', ') : '';
     // Columnas generales (resúmenes, búsquedas): se derivan de los apartados.
-    n.subjetivo = c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || c.estado_egreso || '';
-    n.objetivo = sv;
+    n.subjetivo = c.interrogatorio || c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || c.estado_egreso || '';
+    n.objetivo = [c.exploracion, sv].filter(Boolean).join('\n');
     n.diagnostico = c.diagnostico || '';
     n.plan = c.tratamiento || c.plan || c.plan_qx || c.plan_anestesico || c.terapeutica || c.sugerencias || '';
     n.pronostico = c.pronostico || '';
