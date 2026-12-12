@@ -323,4 +323,35 @@ function verificarBitacora() {
   }
 }
 
+// Borrado único del paciente «Oshmar» (registro de prueba), pedido por el responsable el 11/12/2026.
+// Solo borra pacientes cuyo nombre o apellidos contengan «Oshmar». Corre una sola vez.
+{
+  const CLAVE = 'purga-paciente-oshmar-2026-12-11';
+  if (!db.prepare('SELECT 1 FROM mantenimiento WHERE clave = ?').get(CLAVE)) {
+    const ids = db.prepare("SELECT id, expediente FROM pacientes WHERE lower(nombre || ' ' || apellidos) LIKE '%oshmar%'").all();
+    const tablas = ['receta_items', 'recetas', 'adendas', 'notas', 'documentos', 'solicitudes', 'atenciones', 'signos', 'estudios', 'alergias', 'diagnosticos', 'citas', 'pacientes'];
+    const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (${tablas.map(() => '?').join(',')})`).all(...tablas);
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      if (ids.length) {
+        for (const t of triggers) db.exec(`DROP TRIGGER "${t.name}"`);
+        const lista = ids.map((x) => x.id).join(',');
+        db.exec(`DELETE FROM receta_items WHERE receta_id IN (SELECT id FROM recetas WHERE paciente_id IN (${lista}));
+          DELETE FROM adendas WHERE nota_id IN (SELECT id FROM notas WHERE paciente_id IN (${lista}));
+          DELETE FROM solicitudes WHERE paciente_id IN (${lista});
+          DELETE FROM documentos WHERE atencion_id IN (SELECT id FROM atenciones WHERE paciente_id IN (${lista}));
+          ${['recetas', 'notas', 'atenciones', 'signos', 'estudios', 'alergias', 'diagnosticos', 'citas'].map((t) => `DELETE FROM ${t} WHERE paciente_id IN (${lista});`).join('\n')}
+          DELETE FROM pacientes WHERE id IN (${lista});`);
+        for (const t of triggers) db.exec(t.sql);
+      }
+      db.prepare('INSERT INTO mantenimiento (clave, fecha, detalle) VALUES (?, ?, ?)').run(CLAVE, new Date().toISOString(), `${ids.length} paciente(s) eliminados: ${ids.map((x) => x.expediente).join(', ')}`);
+    })();
+    db.pragma('foreign_keys = ON');
+    if (ids.length) {
+      registrar({ usuario: 'sistema', accion: 'Borrado de paciente de prueba', detalle: `Registro(s) ${ids.map((x) => x.expediente).join(', ')} y toda su información clínica, por instrucción del responsable` });
+      console.log(`Mantenimiento ${CLAVE}: ${ids.length} paciente(s) eliminados`);
+    }
+  }
+}
+
 module.exports = { db, registrar, verificarBitacora, sha, DATA_DIR };
