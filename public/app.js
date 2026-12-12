@@ -755,7 +755,19 @@ function contexto(p, a) {
 }
 const faltanDatos = () => ['domicilio', 'universidad'].filter((k) => !me[k]);
 // Antecedente adicional escrito por el médico (nombre libre + NO/SÍ y detalle).
-const antExtra = (pre, o = { n: '', v: '' }) => `<div class="ant antx"><input name="${pre}x_n" value="${esc(o.n)}" placeholder="Otro antecedente" aria-label="Nombre del antecedente"><input name="${pre}x_v" value="${esc(o.v || 'NO')}" aria-label="NO o SÍ y el detalle"><button type="button" class="rxquitar" data-antquitar title="Quitar">✕</button></div>`;
+// Antecedente NO / SÍ; con SÍ se abre un campo libre (quién, cuál, desde cuándo).
+function siNo(nombre, valor, rotulo = '') {
+  const v = String(valor ?? 'NO').trim(), m = v.match(/^s[ií]\b[\s,.:;-]*(.*)$/i);
+  const si = !!m || (v !== '' && !/^no\b/i.test(v)), det = m ? m[1] : (si ? v : '');
+  return `<select name="${nombre}_s" data-sino aria-label="${esc(rotulo)}: no o sí"><option${si ? '' : ' selected'}>NO</option><option${si ? ' selected' : ''}>SÍ</option></select><input name="${nombre}_d" class="sidet" value="${esc(det)}" placeholder="¿Quién? ¿Cuál? Escribe libre" aria-label="${esc(rotulo)}: detalle"${si ? '' : ' hidden'}>`;
+}
+const leerSiNo = (s, d) => (s === 'SÍ' ? 'SÍ' + (String(d || '').trim() ? ', ' + String(d).trim() : '') : 'NO');
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-sino]')) return;
+  const d = e.target.nextElementSibling; d.hidden = e.target.value !== 'SÍ';
+  if (!d.hidden) d.focus(); else d.value = '';
+});
+const antExtra = (pre, o = { n: '', v: '' }) => `<div class="ant antx"><input name="${pre}x_n" value="${esc(o.n)}" placeholder="Otro antecedente" aria-label="Nombre del antecedente">${siNo(pre + 'x_v', o.v || 'NO', 'Otro antecedente')}<button type="button" class="rxquitar" data-antquitar title="Quitar">✕</button></div>`;
 document.addEventListener('click', (e) => {
   const mas = e.target.closest('[data-antmas]');
   if (mas) { const c = mas.previousElementSibling; c.insertAdjacentHTML('beforeend', antExtra(mas.dataset.antmas)); c.lastElementChild.querySelector('input').focus(); return; }
@@ -793,14 +805,14 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   if (t === 'interconsulta') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('consultante', 'Servicio consultante', me.especialidad || '')}${campo('interconsultado', 'Servicio interconsultado', cx.interconsultado || '')}</div>
     ${area('motivo', 'Motivo de la interconsulta', cx.motivo || '')}${area('resumen', 'Resumen del caso clínico', cx.resumen || 'Seguimiento médico')}${area('criterios', 'Criterios diagnósticos')}${area('plan_estudios', 'Plan de estudios')}${area('sugerencias', 'Sugerencias diagnósticas y de tratamiento')}${area('medicamentos', 'Medicamentos', meds.map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales', cx.dieta ? 'Dieta: ' + cx.dieta : '')}${campo('pronostico', 'Pronóstico', cx.pronostico || '')}`;
   if (t === 'historia') {
-    const fila = (pre, lista, val = {}) => lista.map((x, i) => `<label class="ant">${esc(x)}<input name="${pre}${i}" value="${esc(val[pre + i] ?? 'NO')}"></label>`).join('')
+    const fila = (pre, lista, val = {}) => lista.map((x, i) => `<div class="ant"><span>${esc(x)}</span>${siNo(pre + i, val[pre + i] ?? 'NO', x)}</div>`).join('')
       + `<div class="antextra" data-pre="${pre}">${(val[pre + '_extra'] || []).map((o) => antExtra(pre, o)).join('')}</div><button type="button" class="rxmas" data-antmas="${pre}">+ Agregar antecedente</button>`;
     cuerpo = `${campo('motivo', 'Motivo de consulta', '')}
       <h4>Padecimiento actual</h4>${area('padecimiento', 'Inicio, evolución y estado actual', cx.resumen || '')}
       <h4>Ficha de identificación y hábitos</h4><div class="fgrid">${campo('nacimiento', 'Fecha de nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '')}${campo('civil', 'Estado civil', hc.civil)}${campo('escolaridad', 'Escolaridad', hc.escolaridad)}${campo('ocupacion', 'Ocupación', hc.ocupacion)}
       ${campo('procedencia', 'Procedencia', hc.procedencia)}${campo('telefono', 'Teléfono', p.telefono || '')}${campo('tabaquismo', 'Tabaquismo', hc.tabaquismo || 'Negativo')}${campo('alcoholismo', 'Alcoholismo', hc.alcoholismo || 'Negativo')}${campo('actividad', 'Actividad física', hc.actividad || '')}${campo('alergias', 'Alergias', cx.alergias || (p.alergias.length ? alergiasTxt(p) : 'No'))}</div>
-      <h4>Antecedentes · escribe NO o SÍ y el detalle</h4><div class="grid2"><div><b class="mut">Heredofamiliares</b>${fila('h', HEREDO, hc)}</div><div><b class="mut">Personales patológicos</b>${fila('pp', PATOL, hc)}</div></div>
-      <div class="fgrid">${campo('quirurgicos', 'Quirúrgicos', hc.quirurgicos || 'NO')}${campo('traumaticos', 'Traumáticos', hc.traumaticos || 'NO')}${campo('transfusiones', 'Transfusiones', hc.transfusiones || 'NO')}</div>
+      <h4>Antecedentes · elige NO o SÍ; con SÍ escribe quién, cuál o desde cuándo</h4><div class="grid2"><div><b class="mut">Heredofamiliares</b>${fila('h', HEREDO, hc)}</div><div><b class="mut">Personales patológicos</b>${fila('pp', PATOL, hc)}</div></div>
+      <div class="grid2 antotros">${[['quirurgicos', 'Quirúrgicos'], ['traumaticos', 'Traumáticos'], ['transfusiones', 'Transfusiones']].map(([k, l]) => `<div class="ant"><span>${l}</span>${siNo(k, hc[k] || 'NO', l)}</div>`).join('')}</div>
       ${area('interrogatorio', 'Interrogatorio por aparatos y sistemas', INTERROGATORIO_STD)}
       <h4>Reverso</h4>${svCampos(s)}${area('exploracion', 'Exploración física', cx.exploracion || EXPLORACION_STD)}
       ${area('estudios', 'Estudios solicitados', cx.estudios || '')}${area('pendientes', 'Pendientes y plan', cx.pendientes || '')}
@@ -824,9 +836,10 @@ function datosDoc(t, f) {
   if (t === 'interconsulta') Object.assign(d, { signos: leerSv(f), cama: g('cama'), consultante: g('consultante'), interconsultado: g('interconsultado'), motivo: g('motivo'), resumen: g('resumen'), criterios: g('criterios'), plan_estudios: g('plan_estudios'), sugerencias: g('sugerencias'), medicamentos: g('medicamentos'), medidas: g('medidas'), pronostico: g('pronostico') });
   if (t === 'historia') {
     d.motivo = g('motivo');
-    for (const pre of ['h', 'pp']) { const ns = f.getAll(pre + 'x_n'), vs = f.getAll(pre + 'x_v'); d[pre + '_extra'] = ns.map((n, i) => ({ n: n.trim(), v: (vs[i] || '').trim() })).filter((o) => o.n); }
-    for (const k of ['nacimiento', 'civil', 'escolaridad', 'ocupacion', 'procedencia', 'telefono', 'tabaquismo', 'alcoholismo', 'actividad', 'alergias', 'quirurgicos', 'traumaticos', 'transfusiones', 'padecimiento', 'interrogatorio', 'exploracion', 'estudios', 'pendientes', 'reservado']) d[k] = g(k);
-    HEREDO.forEach((x, i) => { d['h' + i] = g('h' + i); }); PATOL.forEach((x, i) => { d['pp' + i] = g('pp' + i); });
+    for (const pre of ['h', 'pp']) { const ns = f.getAll(pre + 'x_n'), ss = f.getAll(pre + 'x_v_s'), ds = f.getAll(pre + 'x_v_d'); d[pre + '_extra'] = ns.map((n, i) => ({ n: n.trim(), v: leerSiNo(ss[i], ds[i]) })).filter((o) => o.n); }
+    for (const k of ['nacimiento', 'civil', 'escolaridad', 'ocupacion', 'procedencia', 'telefono', 'tabaquismo', 'alcoholismo', 'actividad', 'alergias', 'padecimiento', 'interrogatorio', 'exploracion', 'estudios', 'pendientes', 'reservado']) d[k] = g(k);
+    for (const k of ['quirurgicos', 'traumaticos', 'transfusiones']) d[k] = leerSiNo(g(k + '_s'), g(k + '_d'));
+    HEREDO.forEach((x, i) => { d['h' + i] = leerSiNo(g('h' + i + '_s'), g('h' + i + '_d')); }); PATOL.forEach((x, i) => { d['pp' + i] = leerSiNo(g('pp' + i + '_s'), g('pp' + i + '_d')); });
     d.signos = leerSv(f); d.tratamiento = g('tratamiento').split('\n').map((x) => x.trim()).filter(Boolean);
   }
   if (t === 'laboratorio' && !d.lab.length && !d.otros_cual && !d.cultivo) throw new Error('Marca al menos un estudio');

@@ -274,7 +274,7 @@ tr.clic{cursor:pointer}tr.clic:hover td{background:var(--pri2)}
 .labf{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 22px}
 .labf h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 .labf label.chk{font-size:14px;padding:3px 0}
-label.ant{display:grid;grid-template-columns:1fr 140px;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);border-bottom:1px solid var(--line);padding:2px 0}
+label.ant,div.ant{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr);align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);border-bottom:1px solid var(--line);padding:2px 0}
 label.ant input{padding:4px 2px}
 .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-right:6px}
 
@@ -544,3 +544,10 @@ input.mayus{text-transform:uppercase}
 .svnota{border:1px solid var(--line);border-radius:10px;padding:8px 12px 10px;margin:0}
 .svnota legend{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#1f4f78;padding:0 6px}
 @media(max-width:700px){.nomcampos{grid-template-columns:1fr}}
+
+/* antecedentes NO / SÍ con detalle libre */
+div.ant select{padding:4px 2px;font-weight:600}
+div.ant .sidet{padding:4px 2px}
+div.ant .sidet[hidden]{display:block;visibility:hidden}
+div.ant.antx{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr) 30px}
+.antotros{margin-top:8px}
