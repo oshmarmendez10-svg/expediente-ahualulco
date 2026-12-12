@@ -207,7 +207,7 @@ $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pi
 
 // ---------- expediente ----------
 function tabsRol() {
-  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
   if (me.rol === 'recepcion') return t.filter(([k]) => k === 'dat');
   if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
   return t;
@@ -235,7 +235,7 @@ function render() {
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
     ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
-    ${edMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Recetas</button><button data-qa="hc">Historia clínica</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
+    ${edMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Recetas</button><button data-qa="ind">Indicaciones</button><button data-qa="hc">Historia clínica</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : esMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : p.clinico ? `<div class="qa"><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>` : ''}</section>
     <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${i + 1}</span>${l}</button>`).join('')}</nav>
@@ -376,6 +376,7 @@ const VISTAS = {
         <td><span class="tag ${x.estado === 'Alterado' ? 'u' : x.estado === 'Normal' ? 'ok' : ''}">${esc(x.estado)}</span></td>
         <td>${x.tiene_archivo ? `<a href="/api/estudios/${x.id}/archivo" target="_blank" rel="noopener">Ver archivo</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Sin estudios.</td></tr>'}</tbody></table></div></div>`,
   rx: (p) => vistaRecetas(p),
+  ind: (p) => vistaIndicaciones(p),
   rxViejo: (p) => `${edMed() ? `<form class="card" data-form="receta"><h3>Nueva receta</h3>
       ${p.alergias.length ? `<div class="alg">⚠ Revisa alergias: ${p.alergias.map((a) => esc(a.sustancia)).join(', ')}</div>` : ''}
       <div id="rxItems">${rxFila()}</div><button type="button" class="link" data-act="rxMas">+ Agregar medicamento</button>
@@ -680,7 +681,7 @@ const medsDe = (p, aid) => ultimoDoc(p, 'indicaciones', aid)?.datos.meds || [];
 const medsTexto = (meds) => meds.map((m) => m.m + (m.d ? ' — ' + m.d : '') + (m.du ? ' · ' + m.du : '')).join('\n');
 const alergiasTxt = (p) => (p.alergias.length ? p.alergias.map((a) => a.sustancia).join(', ') : 'Ninguna');
 const campo = (n, l, v = '', cls = '') => `<label class="${cls}">${l}<input name="${n}" value="${esc(v)}"></label>`;
-const area = (n, l, v = '', extra = '') => `<label>${l}${extra}<textarea name="${n}">${esc(v)}</textarea></label>`;
+const area = (n, l, v = '', extra = '', ph = '') => `<label>${l}${extra}<textarea name="${n}"${ph ? ` placeholder="${esc(ph)}"` : ''}>${esc(v)}</textarea></label>`;
 const svCampos = (s = {}) => `<div class="fgrid">${campo('ta', 'TA (mmHg)', s.ta)}${campo('fc', 'FC (lpm)', s.fc)}${campo('fr', 'FR (rpm)', s.fr)}${campo('temp', 'T° (°C)', s.temp)}${campo('sat', 'SAT O₂ (%)', s.sat)}${campo('peso', 'Peso (kg)', s.peso)}${campo('talla', 'Talla', s.talla)}</div>`;
 const leerSv = (f) => ({ ta: f.get('ta'), fc: f.get('fc'), fr: f.get('fr'), temp: f.get('temp'), sat: f.get('sat'), peso: f.get('peso'), talla: f.get('talla') });
 const MAX_MEDS = 5;
@@ -769,9 +770,10 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   const cama = cx.cama || a.cama || '', alerg = cx.alergias || alergiasTxt(p), meds = cx.meds || medsDe(p, a.id);
   const aviso = cx.fuentes.length ? `<p class="prellenado">Llenado con lo que ya capturaste en este folio: ${esc([...new Set(cx.fuentes)].join(', '))}. Revisa y ajusta lo que haga falta.</p>` : '';
   let cuerpo = '';
-  if (t === 'indicaciones') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('dieta', 'Dieta', cx.dieta || '')}${campo('alergias', 'Alergias / nota', alerg)}</div>
+  if (t === 'indicaciones') cuerpo = `${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('dieta', 'Dieta', cx.dieta || '')}${campo('alergias', 'Alergias / nota', alerg)}</div>
+    ${area('soluciones', 'Soluciones (una por renglón)', '', '', 'Ej. Solución Hartmann 250 mililitros para 4 horas')}
     <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>
-    ${area('otras', 'Otras indicaciones (una por renglón)')}`;
+    ${area('otras', 'Otras indicaciones y cuidados (una por renglón)', '', '', 'Ej. Tomar biometría hemática\nPasar a quirófano')}<h4>Diagnóstico</h4>${dx}`;
   const hoyISO = localISO().slice(0, 10);
   if (t === 'receta') cuerpo = `<div class="fgrid">${campo('peso', 'Peso (kg)', cx.peso || s.peso || '')}<label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}" min="${hoyISO}"></label></div>
     <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>${area('observaciones', 'Observaciones o indicaciones generales', cx.observaciones || '')}<h4>Diagnóstico</h4>${dx}`;
@@ -813,7 +815,7 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
 function datosDoc(t, f) {
   const g = (k) => (f.get(k) || '').trim();
   const d = { diagnostico: g('diagnostico') };
-  if (t === 'indicaciones') Object.assign(d, { signos: leerSv(f), cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
+  if (t === 'indicaciones') Object.assign(d, { signos: leerSv(f), cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), soluciones: g('soluciones').split('\n').map((x) => x.trim()).filter(Boolean), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
   if (t === 'receta') Object.assign(d, { peso: g('peso'), proxima: g('proxima'), meds: leerMeds(f), observaciones: g('observaciones') });
   if (t === 'evolucion') Object.assign(d, { signos: leerSv(f), cama: g('cama'), pendientes: g('pendientes'), evolucion: g('evolucion'), resultados: g('resultados'), tratamiento: g('tratamiento'), pronostico: g('pronostico') });
   if (t === 'egreso') { for (const k of ['ingreso', 'egreso', 'cama', 'motivo', 'procedimiento', 'manejo', 'factores', 'pendientes', 'dieta', 'cuidados', 'proxima', 'seguimiento', 'alarma', 'pronostico']) d[k] = g(k); }
@@ -828,8 +830,9 @@ function datosDoc(t, f) {
     d.signos = leerSv(f); d.tratamiento = g('tratamiento').split('\n').map((x) => x.trim()).filter(Boolean);
   }
   if (t === 'laboratorio' && !d.lab.length && !d.otros_cual && !d.cultivo) throw new Error('Marca al menos un estudio');
-  if (t === 'indicaciones' && !d.meds.length && !d.otras.length) throw new Error('Agrega al menos un medicamento o una indicación');
-  if ((t === 'indicaciones' || t === 'receta') && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
+  if (t === 'indicaciones' && !d.meds.length && !d.otras.length && !(d.soluciones || []).length) throw new Error('Agrega al menos una solución, un medicamento o una indicación');
+  if (t === 'indicaciones' && d.meds.some((x) => !x.d)) throw new Error('Cada medicamento necesita dosis, vía y frecuencia');
+  if (t === 'receta' && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
   if (t === 'receta' && !d.meds.length) throw new Error('Agrega al menos un medicamento');
   if (t === 'evolucion' && (!d.evolucion || !d.diagnostico || !d.tratamiento || !d.pronostico)) throw new Error('NOM-004 6.2: la nota de evolución necesita evolución, diagnóstico, tratamiento e indicaciones, y pronóstico');
   if (t === 'egreso' && (!d.procedimiento || !d.egreso)) throw new Error('El resumen de egreso necesita fecha de egreso y resumen clínico');
@@ -864,8 +867,9 @@ function hojaDoc(p, a, doc) {
   const cab = (lab) => encabezado(m) + filaPaciente(p, a, d, lab) + diag(d);
   if (t === 'indicaciones') return `<section class="hoja">${cab()}${banda('INDICACIONES MÉDICAS')}${svFila(d.signos)}
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Dieta', up(d.dieta))}${celda('Alergias / nota', up(d.alergias))}</div>
-    <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}${x.du ? ' · ' + up(x.du) : ''}`), 5)}
-    <div class="st">Otras indicaciones</div>${renglones(d.otras.map(up), 9)}${firma(m)}${pie(m)}</section>`;
+    ${d.soluciones ? `<div class="st">Soluciones</div>${renglones(d.soluciones.map(up), 4)}` : ''}
+    <div class="st">Medicamentos</div>${renglones(d.meds.map((x, i) => `${i + 1}.&nbsp; ${up(x.m)}${x.d ? ' — ' + up(x.d) : ''}${x.du ? ' · ' + up(x.du) : ''}`), d.soluciones ? 5 : 5)}
+    <div class="st">Otras indicaciones y cuidados</div>${renglones(d.otras.map(up), d.soluciones ? 5 : 9)}${firma(m)}${pie(m)}</section>`;
   const dmy = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
   if (t === 'receta') {
     const e = edad(p.nacimiento), fh = fmtFecha(d.fecha);
@@ -988,6 +992,17 @@ function vistaRecetas(p) {
   const lista = `<div class="card"><h3>Recetas emitidas</h3>${rx.map((d) => `<div class="note"><header><b>Receta</b>${firmaCorta(d)}${d.datos.proxima ? `<span class="tag">Próxima cita ${esc(d.datos.proxima.split('-').reverse().join('/'))}</span>` : ''}</header>
       <ol>${(d.datos.meds || []).map((m) => `<li><b>${esc(m.m)}</b>: ${esc(m.d)}${m.du ? ' · ' + esc(m.du) : ''}</li>`).join('')}</ol>${botonesDoc(d)}</div>`).join('') || '<p class="empty">Sin recetas.</p>'}
     ${p.recetas.length ? `<h4 class="mut">Recetas anteriores</h4>${p.recetas.map((r) => `<p><b>#${r.id}</b> · ${fecha(r.fecha)} · ${esc(r.medico)}: ${r.items.map((i) => esc(i.medicamento)).join(', ')}</p>`).join('')}` : ''}</div>`;
+  return form + lista;
+}
+
+function vistaIndicaciones(p) {
+  const docs = docsDe(p, 'indicaciones');
+  const form = edMed() ? formularioDoc(p, atencionSuelta(p), 'indicaciones') : '';
+  const lista = `<div class="card"><h3>Indicaciones emitidas</h3>${docs.map((d) => `<div class="note"><header><b>Indicaciones médicas</b>${firmaCorta(d)}${d.datos.cama ? `<span class="tag">Cama ${esc(d.datos.cama)}</span>` : ''}</header>
+      ${d.datos.dieta ? `<p><span class="k">Dieta</span>${esc(d.datos.dieta)}</p>` : ''}
+      ${(d.datos.soluciones || []).length ? `<p><span class="k">Soluciones</span>${d.datos.soluciones.map(esc).join('<br>')}</p>` : ''}
+      ${(d.datos.meds || []).length ? `<ol>${d.datos.meds.map((m) => `<li><b>${esc(m.m)}</b>: ${esc(m.d)}${m.du ? ' · ' + esc(m.du) : ''}</li>`).join('')}</ol>` : ''}
+      ${(d.datos.otras || []).length ? `<p><span class="k">Otras indicaciones y cuidados</span>${d.datos.otras.map(esc).join('<br>')}</p>` : ''}${botonesDoc(d)}</div>`).join('') || '<p class="empty">Sin indicaciones.</p>'}</div>`;
   return form + lista;
 }
 
