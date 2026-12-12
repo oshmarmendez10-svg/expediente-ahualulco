@@ -396,12 +396,35 @@ app.post('/api/diagnosticos/:did/resolver', auth, rol('medico'), (req, res) => {
 // ---------- notas médicas (NOM-004) ----------
 const TIPOS_NOTA = ['Historia clínica', 'Nota de urgencias', 'Nota de ingreso', 'Nota de evolución', 'Nota de interconsulta', 'Nota de referencia/traslado',
   'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Nota de consulta externa'];
-const selloNota = (n) => sha([n.id, n.paciente_id, n.autor_id, n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.firmada].join('|'));
+const NOM004 = require('./public/nom004.js');
+// El sello incluye los apartados NOM-004 cuando existen (las notas anteriores conservan su sello original).
+const selloNota = (n) => sha([n.id, n.paciente_id, n.autor_id, n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.firmada].concat(n.campos ? [n.campos] : []).join('|'));
 
 function camposNota(b) {
-  const n = { tipo: txt(b.tipo, 60), subjetivo: txt(b.subjetivo), objetivo: txt(b.objetivo), diagnostico: txt(b.diagnostico, 1000), plan: txt(b.plan), pronostico: txt(b.pronostico, 300) };
+  const n = { tipo: txt(b.tipo, 60), subjetivo: txt(b.subjetivo), objetivo: txt(b.objetivo), diagnostico: txt(b.diagnostico, 1000), plan: txt(b.plan), pronostico: txt(b.pronostico, 300), campos: null };
   if (!TIPOS_NOTA.includes(n.tipo)) return { error: 'Tipo de nota no válido' };
+  const def = NOM004.NOTAS[n.tipo];
+  if (def && b.campos && typeof b.campos === 'object') {
+    const c = {};
+    for (const [k, , t] of def.campos) {
+      if (t === 'signos') { const s = b.campos.signos || {}; c.signos = Object.fromEntries(NOM004.SIGNOS.map(([x]) => [x, txt(s[x], 20) || ''])); }
+      else c[k] = txt(b.campos[k], 6000) || '';
+    }
+    const sv = c.signos ? NOM004.SIGNOS.filter(([x]) => c.signos[x]).map(([x, l]) => `${l} ${c.signos[x]}`).join(', ') : '';
+    // Columnas generales (resúmenes, búsquedas): se derivan de los apartados.
+    n.subjetivo = c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || '';
+    n.objetivo = sv;
+    n.diagnostico = c.diagnostico || '';
+    n.plan = c.tratamiento || c.plan || c.plan_qx || c.plan_anestesico || c.terapeutica || c.sugerencias || '';
+    n.pronostico = c.pronostico || '';
+    n.campos = JSON.stringify(c);
+  }
   return { n };
+}
+// Requisitos para firmar: los apartados obligatorios de la NOM-004 para ese tipo de nota.
+function faltaParaFirmar(n) {
+  if (n.campos) { const f = NOM004.faltantes(n.tipo, JSON.parse(n.campos)); return f.length ? 'Para firmar (NOM-004) falta: ' + f.join('; ') : ''; }
+  return !n.diagnostico || !n.plan ? 'Para firmar, la nota necesita al menos diagnóstico y plan' : '';
 }
 
 app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
@@ -409,11 +432,12 @@ app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, escritura,
   if (error) return err(res, 400, error);
   const firmarYa = !!req.body?.firmar;
   if (firmarYa) {
-    if (!n.diagnostico || !n.plan) return err(res, 400, 'Para firmar, la nota necesita al menos diagnóstico y plan');
+    const falta = faltaParaFirmar(n);
+    if (falta) return err(res, 400, falta);
     if (!(await confirmaPassword(req, res))) return;
   }
-  const r = db.prepare(`INSERT INTO notas (paciente_id, tipo, autor_id, especialidad, subjetivo, objetivo, diagnostico, plan, pronostico)
-    VALUES (?,?,?,?,?,?,?,?,?)`).run(req.pac.id, n.tipo, req.user.id, req.user.especialidad, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico);
+  const r = db.prepare(`INSERT INTO notas (paciente_id, tipo, autor_id, especialidad, subjetivo, objetivo, diagnostico, plan, pronostico, campos)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(req.pac.id, n.tipo, req.user.id, req.user.especialidad, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.campos);
   const id = Number(r.lastInsertRowid);
   if (firmarYa) sellar(id);
   log(req, firmarYa ? 'Firmó nota' : 'Guardó borrador de nota', req.pac.id, `${n.tipo} #${id}`);
@@ -437,8 +461,8 @@ app.put('/api/notas/:nid', auth, rol('medico'), (req, res) => {
   if (nota.estado === 'firmada') return err(res, 409, 'La nota ya está firmada. Solo puedes agregar una adenda.');
   const { n, error } = camposNota(req.body || {});
   if (error) return err(res, 400, error);
-  db.prepare('UPDATE notas SET tipo=?, subjetivo=?, objetivo=?, diagnostico=?, plan=?, pronostico=? WHERE id=?')
-    .run(n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, nota.id);
+  db.prepare('UPDATE notas SET tipo=?, subjetivo=?, objetivo=?, diagnostico=?, plan=?, pronostico=?, campos=? WHERE id=?')
+    .run(n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.campos, nota.id);
   log(req, 'Editó borrador de nota', nota.paciente_id, `#${nota.id}`);
   res.json({ ok: true });
 });
@@ -448,7 +472,8 @@ app.post('/api/notas/:nid/firmar', auth, rol('medico'), async (req, res) => {
   if (!nota) return err(res, 404, 'Nota no encontrada');
   if (nota.autor_id !== req.user.id) return err(res, 403, 'Solo el autor puede firmar su nota');
   if (nota.estado === 'firmada') return err(res, 409, 'La nota ya está firmada');
-  if (!nota.diagnostico || !nota.plan) return err(res, 400, 'Para firmar, la nota necesita al menos diagnóstico y plan');
+  const falta = faltaParaFirmar(nota);
+  if (falta) return err(res, 400, falta);
   if (!(await confirmaPassword(req, res))) return;
   sellar(nota.id);
   log(req, 'Firmó nota', nota.paciente_id, `${nota.tipo} #${nota.id}`);

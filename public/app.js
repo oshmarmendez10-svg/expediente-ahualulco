@@ -14,6 +14,7 @@ const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias'
 const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
 
 let vistaLista = 'mios';
+let notaTipo = 'Nota de evolución';
 let me = null, csrf = '', lista = [], cur = null, ch = null, tab = 'res', medicos = [], editNota = null, hospital = 'Hospital de Especialidades Médicas Ahualulco', minPass = 2, todos = [];
 function ponerHospital(n) {
   hospital = n || hospital;
@@ -81,8 +82,9 @@ const pedirPassword = (titulo, extra = '') => new Promise((res) => {
 });
 const confirmar = (titulo, texto, ok = 'Confirmar') => new Promise((res) => {
   let dado = false;
-  openDlg(`<h3>${esc(titulo)}</h3><p>${esc(texto)}</p>`, async () => { dado = true; res(true); }, { ok, danger: true });
-  dlg.addEventListener('close', () => { if (!dado) res(false); }, { once: true });
+  // Resuelve hasta que el diálogo se cerró, para poder abrir otro (por ejemplo, la contraseña) justo después.
+  openDlg(`<h3>${esc(titulo)}</h3><p>${esc(texto)}</p>`, async () => { dado = true; }, { ok, danger: true });
+  dlg.addEventListener('close', () => setTimeout(() => res(dado), 0), { once: true });
 });
 
 // ---------- portada e inicio de sesión ----------
@@ -260,17 +262,70 @@ function notaHtml(n, acciones = true) {
   return `<article class="note${draft ? ' draft' : ''}"><header><b>${esc(n.tipo)}</b><span class="mut">${fecha(n.firmada || n.creada)}</span>
     <span>${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}${n.cedula ? ' · Céd. ' + esc(n.cedula) : ''}</span>
     ${draft ? '<span class="borr">Borrador sin firmar</span>' : '<span class="firma">✓ Firmada</span>'}</header>
+    ${seccionesNota(n) ? seccionesNota(n).map(([, l, , v]) => `<p><span class="k">${esc(l)}</span>${esc(v)}</p>`).join('') : `
     ${n.subjetivo ? `<p><span class="k">Subjetivo / padecimiento</span>${esc(n.subjetivo)}</p>` : ''}
     ${n.objetivo ? `<p><span class="k">Exploración física</span>${esc(n.objetivo)}</p>` : ''}
     ${n.diagnostico ? `<p><span class="k">Diagnóstico</span>${esc(n.diagnostico)}</p>` : ''}
     ${n.plan ? `<p><span class="k">Plan y tratamiento</span>${esc(n.plan)}</p>` : ''}
-    ${n.pronostico ? `<p><span class="k">Pronóstico</span>${esc(n.pronostico)}</p>` : ''}
+    ${n.pronostico ? `<p><span class="k">Pronóstico</span>${esc(n.pronostico)}</p>` : ''}`}
     ${(n.adendas || []).map((a) => `<div class="adenda"><span class="k">Adenda · ${fecha(a.fecha)} · ${esc(a.autor)}</span>${esc(a.texto)}</div>`).join('')}
     ${!draft ? firmaPantalla({ nombre: n.autor, profesion: n.profesion, universidad: n.universidad, cedula: n.cedula, cedula_esp: n.cedula_esp, especialidad: n.esp_autor || n.especialidad }, n.firmada, n.sello) : ''}
     ${!draft && acciones ? `<div class="row"><button data-prev="nota" data-id="${n.id}">Vista previa</button><button data-imp="nota" data-id="${n.id}">Imprimir</button></div>` : ''}
     ${acciones && edMed() ? `<div class="row">${draft ? `<button data-act="editNota" data-id="${n.id}">Editar</button><button class="btn" data-act="firmarNota" data-id="${n.id}">Firmar</button><button class="danger" data-act="borrarNota" data-id="${n.id}">Descartar</button>`
       : `<button data-act="adenda" data-id="${n.id}">Agregar adenda</button><button data-act="verificar" data-id="${n.id}">Verificar integridad</button>`}</div>` : ''}
     ${acciones && !draft && me.rol === 'enfermeria' ? `<div class="row"><button data-act="verificar" data-id="${n.id}">Verificar integridad</button></div>` : ''}</article>`;
+}
+
+// ---------- notas médicas conforme a la NOM-004-SSA3-2012 ----------
+const TIPOS_NOTA_NUEVA = TIPOS_NOTA.filter((t) => NOM004.NOTAS[t]);
+const svTexto = (s = {}) => NOM004.SIGNOS.filter(([k]) => s[k]).map(([k, l]) => `${l}: ${s[k]}`).join(' · ');
+function formNota(p, n) {
+  const tipo = n ? n.tipo : notaTipo, def = NOM004.NOTAS[tipo] || NOM004.NOTAS['Nota de evolución'];
+  let c = {};
+  try { c = n?.campos ? JSON.parse(n.campos) : {}; } catch {}
+  if (n && !n.campos) c = { evolucion: n.subjetivo, resumen: n.subjetivo, diagnostico: n.diagnostico, tratamiento: n.plan, plan: n.plan, pronostico: n.pronostico };
+  const hoy = p.signos[0] && p.signos[0].fecha.slice(0, 10) === new Date().toISOString().slice(0, 10) ? p.signos[0] : null;
+  const sv = c.signos || (hoy ? { ta: hoy.ta, fc: hoy.fc, fr: hoy.fr, temp: hoy.temp, sat: hoy.sat, peso: hoy.peso, talla: hoy.talla } : {});
+  const ob = (x) => x ? ' <span class="ob" title="Obligatorio para firmar">*</span>' : '';
+  const campos = def.campos.map(([k, l, t, req, ayuda = '', ini = '']) => {
+    const v = c[k] ?? ini;
+    if (t === 'signos') return `<fieldset class="svnota"><legend>${esc(l)}${ob(req)}${hoy && !c.signos ? ' <span class="mut">· tomados de la toma de hoy</span>' : ''}</legend><div class="fgrid">${NOM004.SIGNOS.map(([x, lx]) => `<label>${esc(lx)}<input name="sv_${x}" value="${esc(sv[x] ?? '')}"></label>`).join('')}</div></fieldset>`;
+    if (t === 'area') return `<label class="full"><span>${esc(l)}${ob(req)}</span><textarea name="c_${k}" placeholder="${esc(ayuda)}">${esc(v)}</textarea></label>`;
+    if (t === 'fecha') return `<label><span>${esc(l)}${ob(req)}</span><input type="date" name="c_${k}" value="${esc(v)}"></label>`;
+    return `<label class="full"><span>${esc(l)}${ob(req)}</span><input name="c_${k}" value="${esc(v)}" placeholder="${esc(ayuda)}"></label>`;
+  }).join('');
+  return `<form class="card" data-form="nota"><h3>${n ? 'Editar borrador' : 'Nueva nota'}</h3>
+    <label>Tipo de nota<select name="tipo" data-notatipo ${n ? 'disabled' : ''}>${opts(TIPOS_NOTA_NUEVA, tipo)}</select></label>
+    <p class="nomref">Apartados de la ${esc(def.ref)}. <span class="ob">*</span> obligatorio para firmar. Escribe sin abreviaturas (NOM-004 5.11). La fecha, la hora, tu nombre completo y tu firma se agregan al firmar.</p>
+    <div class="nomcampos">${campos}</div>
+    <div class="row"><button class="btn" name="accion" value="firmar">Firmar nota</button><button name="accion" value="borrador">Guardar borrador</button>${n ? '<button type="button" data-act="cancelEdit">Cancelar edición</button>' : ''}
+    <span class="mut">Una nota firmada no se puede cambiar. Solo admite adendas.</span></div></form>`;
+}
+function leerNota(f) {
+  const tipo = f.querySelector('[name=tipo]').value, def = NOM004.NOTAS[tipo], c = {};
+  for (const [k, , t] of def.campos) {
+    if (t === 'signos') c.signos = Object.fromEntries(NOM004.SIGNOS.map(([x]) => [x, (f.querySelector(`[name=sv_${x}]`)?.value || '').trim()]));
+    else c[k] = (f.querySelector(`[name=c_${k}]`)?.value || '').trim();
+  }
+  return { tipo, campos: c };
+}
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-notatipo]')) return;
+  // Conserva lo ya escrito en los apartados que se llaman igual en el nuevo tipo de nota.
+  const f = e.target.form, previo = leerNota(Object.assign(f, {})); notaTipo = e.target.value;
+  f.outerHTML = formNota(ch, null);
+  const nf = $('[data-form=nota]');
+  for (const [k, v] of Object.entries(previo.campos)) {
+    if (k === 'signos') { for (const [x, y] of Object.entries(v)) { const i = nf.querySelector(`[name=sv_${x}]`); if (i && y) i.value = y; } continue; }
+    const i = nf.querySelector(`[name=c_${k}]`); if (i && v) i.value = v;
+  }
+});
+// Apartados de una nota para pantalla e impresión.
+function seccionesNota(n) {
+  let c = null; try { c = n.campos ? JSON.parse(n.campos) : null; } catch {}
+  const def = NOM004.NOTAS[n.tipo];
+  if (!c || !def) return null;
+  return def.campos.map(([k, l, t]) => [k, l, t, t === 'signos' ? svTexto(c.signos) : (t === 'fecha' && c[k] ? c[k].split('-').reverse().join('/') : c[k])]).filter((x) => x[3]);
 }
 
 const VISTAS = {
@@ -295,16 +350,7 @@ const VISTAS = {
   },
   not: (p) => {
     const n = editNota ? p.notas.find((x) => x.id === editNota) : null;
-    const form = edMed() ? `<form class="card" data-form="nota"><h3>${n ? 'Editar borrador' : 'Nueva nota'}</h3>
-      <label>Tipo de nota<select name="tipo">${opts(TIPOS_NOTA, n?.tipo)}</select></label>
-      <div class="grid2"><label>Subjetivo / padecimiento<textarea name="subjetivo">${esc(n?.subjetivo || '')}</textarea></label>
-      <label>Exploración física y signos<textarea name="objetivo">${esc(n?.objetivo || '')}</textarea></label></div>
-      <label>Diagnóstico (CIE-10)<input name="diagnostico" value="${esc(n?.diagnostico || '')}" placeholder="Ej. J18.9 Neumonía adquirida en la comunidad"></label>
-      <div class="grid2"><label>Plan y tratamiento<textarea name="plan">${esc(n?.plan || '')}</textarea></label>
-      <label>Pronóstico<textarea name="pronostico">${esc(n?.pronostico || '')}</textarea></label></div>
-      <div class="row"><button class="btn" name="accion" value="firmar">Firmar nota</button><button name="accion" value="borrador">Guardar borrador</button>${n ? '<button type="button" data-act="cancelEdit">Cancelar edición</button>' : ''}
-      <span class="mut">Una nota firmada no se puede cambiar. Solo admite adendas.</span></div></form>`
-      : '<p class="mut">Enfermería puede leer las notas médicas. Registra signos vitales y estudios en sus pestañas.</p>';
+    const form = edMed() ? formNota(p, n)       : '<p class="mut">Enfermería puede leer las notas médicas. Registra signos vitales y estudios en sus pestañas.</p>';
     return form + `<div>${p.notas.map((x) => notaHtml(x)).join('') || '<p class="empty">Sin notas todavía.</p>'}</div>`;
   },
   sv: (p) => `${edClin() ? `<form class="card" data-form="signos"><h3>Registrar toma</h3><div class="fgrid">
@@ -523,8 +569,13 @@ $('#view').addEventListener('submit', async (e) => {
       await api(`/api/pacientes/${id}/estudios`, { method: 'POST', form: fd }); toast('Estudio guardado');
     }
     if (tipo === 'nota') {
-      const datos = Object.fromEntries(fd), firmar = b?.value === 'firmar';
-      if (firmar && (!datos.diagnostico || !datos.plan)) throw new Error('Para firmar, escribe al menos diagnóstico y plan');
+      const datos = leerNota(f), firmar = b?.value === 'firmar';
+      if (firmar) {
+        const falta = NOM004.faltantes(datos.tipo, datos.campos);
+        if (falta.length) throw new Error('Para firmar (NOM-004) falta: ' + falta.join('; '));
+        const ab = NOM004.abreviaturas(Object.entries(datos.campos).filter(([k]) => k !== 'signos').map(([, v]) => v).join(' '));
+        if (ab.length && !(await confirmar('Posibles abreviaturas', `La NOM-004 (5.11) pide escribir las notas sin abreviaturas. Se encontró: ${ab.join(', ')}. Corrígelas o firma de todas formas.`, 'Firmar de todas formas'))) return;
+      }
       if (editNota) {
         await api(`/api/notas/${editNota}`, { method: 'PUT', body: datos });
         if (firmar) { const pw = await pedirPassword('Firmar nota'); if (!pw) return; await api(`/api/notas/${editNota}/firmar`, { method: 'POST', body: { password: pw.password } }); }
@@ -721,12 +772,13 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   const hoyISO = localISO().slice(0, 10);
   if (t === 'receta') cuerpo = `<div class="fgrid">${campo('peso', 'Peso (kg)', cx.peso || s.peso || '')}<label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}" min="${hoyISO}"></label></div>
     <h4>Medicamentos</h4><div>${filasMeds(meds)}</div>${area('observaciones', 'Observaciones o indicaciones generales', cx.observaciones || '')}<h4>Diagnóstico</h4>${dx}`;
-  if (t === 'evolucion') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}</div>${area('pendientes', 'Pendientes y plan (de la consulta)', cx.pendientes || '')}${area('evolucion', 'Evolución', cx.evolucion || '')}`;
+  if (t === 'evolucion') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}</div>${area('pendientes', 'Pendientes y plan (de la consulta)', cx.pendientes || '')}${area('evolucion', 'Evolución y actualización del cuadro clínico (incluye tabaco, alcohol u otras sustancias si aplica)', cx.evolucion || '')}
+    ${area('resultados', 'Resultados relevantes de estudios solicitados previamente', '')}${area('tratamiento', 'Tratamiento e indicaciones médicas (dosis, vía y periodicidad)', medsTexto(meds))}${campo('pronostico', 'Pronóstico', cx.pronostico || '')}`;
   if (t === 'egreso') {
     const ingreso = p.atenciones.filter((x) => x.tipo === 'Ingreso' && x.folio <= a.folio).pop();
     const fIng = (ingreso || a).fecha.slice(0, 10);
     cuerpo = `${campo('diagnostico', 'Diagnóstico de egreso', cx.dx || a.diagnostico || '')}<div class="fgrid"><label>Fecha de ingreso<input type="date" name="ingreso" value="${esc(fIng)}"></label><label>Fecha de egreso<input type="date" name="egreso" value="${hoyISO}"></label>${campo('cama', 'Cama', cama)}<label>Motivo de egreso<select name="motivo">${opts(MOTIVOS_EGRESO)}</select></label></div>
-      ${area('procedimiento', 'Resumen clínico · procedimiento y evolución', cx.evolucion || cx.resumen || '')}${area('pendientes', 'Pendientes y plan', cx.pendientes || '')}
+      ${area('procedimiento', 'Resumen de la evolución y estado actual', cx.evolucion || cx.resumen || '')}${area('manejo', 'Manejo durante la estancia hospitalaria')}${area('pendientes', 'Problemas clínicos pendientes y plan de manejo', cx.pendientes || '')}${area('factores', 'Atención de factores de riesgo (tabaco, alcohol u otras sustancias)', 'Sin factores de riesgo identificados')}
       <h4>Indicaciones al alta</h4>${campo('dieta', 'Dieta', cx.dieta || '')}${area('cuidados', 'Curación y cuidados')}
       <div class="fgrid"><label>Próxima cita<input type="date" name="proxima" value="${esc(cx.proxima || '')}"></label>${campo('seguimiento', 'Seguimiento')}</div>
       ${area('alarma', 'Datos de alarma: acudir a urgencias si presenta', 'Dolor intenso, sangrado o fiebre')}${area('pronostico', 'Pronóstico', 'Reservado a respuesta a tratamiento')}`;
@@ -734,7 +786,7 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   if (t === 'laboratorio') cuerpo = `${dx}<div class="labf">${LAB.map((col) => `<div>${col.map(([g, its]) => `<h4>${g}</h4>${its.map((i) => i === '@otros' ? campo('otros_cual', 'Cuál', '') : i === '@cultivo' ? campo('cultivo', 'Cultivo / espécimen', '') : `<label class="chk"><input type="checkbox" name="lab" value="${esc(i)}"> ${esc(i)}</label>`).join('')}`).join('')}</div>`).join('')}</div>`;
   if (t === 'imagen') cuerpo = `${dx}${[1, 2, 3, 4].map((n) => `<div class="fgrid">${campo('est' + n, 'Estudio solicitado ' + n)}${campo('ind' + n, 'Indicaciones')}</div>`).join('')}${area('cuadro', 'Cuadro clínico', cx.resumen || 'Seguimiento médico')}`;
   if (t === 'interconsulta') cuerpo = `${dx}${svCampos(s)}<div class="fgrid">${campo('cama', 'Cama', cama)}${campo('consultante', 'Servicio consultante', me.especialidad || '')}${campo('interconsultado', 'Servicio interconsultado', cx.interconsultado || '')}</div>
-    ${area('motivo', 'Motivo de la interconsulta', cx.motivo || '')}${area('resumen', 'Resumen del caso clínico', cx.resumen || 'Seguimiento médico')}${area('medicamentos', 'Medicamentos', meds.map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales', cx.dieta ? 'Dieta: ' + cx.dieta : '')}`;
+    ${area('motivo', 'Motivo de la interconsulta', cx.motivo || '')}${area('resumen', 'Resumen del caso clínico', cx.resumen || 'Seguimiento médico')}${area('criterios', 'Criterios diagnósticos')}${area('plan_estudios', 'Plan de estudios')}${area('sugerencias', 'Sugerencias diagnósticas y de tratamiento')}${area('medicamentos', 'Medicamentos', meds.map((m) => m.m).join('; '))}${area('medidas', 'Medidas generales', cx.dieta ? 'Dieta: ' + cx.dieta : '')}${campo('pronostico', 'Pronóstico', cx.pronostico || '')}`;
   if (t === 'historia') {
     const fila = (pre, lista, val = {}) => lista.map((x, i) => `<label class="ant">${esc(x)}<input name="${pre}${i}" value="${esc(val[pre + i] ?? 'NO')}"></label>`).join('')
       + `<div class="antextra" data-pre="${pre}">${(val[pre + '_extra'] || []).map((o) => antExtra(pre, o)).join('')}</div><button type="button" class="rxmas" data-antmas="${pre}">+ Agregar antecedente</button>`;
@@ -760,11 +812,11 @@ function datosDoc(t, f) {
   const d = { diagnostico: g('diagnostico') };
   if (t === 'indicaciones') Object.assign(d, { signos: leerSv(f), cama: g('cama'), dieta: g('dieta'), alergias: g('alergias'), meds: leerMeds(f), otras: g('otras').split('\n').map((x) => x.trim()).filter(Boolean) });
   if (t === 'receta') Object.assign(d, { peso: g('peso'), proxima: g('proxima'), meds: leerMeds(f), observaciones: g('observaciones') });
-  if (t === 'evolucion') Object.assign(d, { signos: leerSv(f), cama: g('cama'), pendientes: g('pendientes'), evolucion: g('evolucion') });
-  if (t === 'egreso') { for (const k of ['ingreso', 'egreso', 'cama', 'motivo', 'procedimiento', 'pendientes', 'dieta', 'cuidados', 'proxima', 'seguimiento', 'alarma', 'pronostico']) d[k] = g(k); }
+  if (t === 'evolucion') Object.assign(d, { signos: leerSv(f), cama: g('cama'), pendientes: g('pendientes'), evolucion: g('evolucion'), resultados: g('resultados'), tratamiento: g('tratamiento'), pronostico: g('pronostico') });
+  if (t === 'egreso') { for (const k of ['ingreso', 'egreso', 'cama', 'motivo', 'procedimiento', 'manejo', 'factores', 'pendientes', 'dieta', 'cuidados', 'proxima', 'seguimiento', 'alarma', 'pronostico']) d[k] = g(k); }
   if (t === 'laboratorio') Object.assign(d, { lab: f.getAll('lab'), otros_cual: g('otros_cual'), cultivo: g('cultivo') });
   if (t === 'imagen') Object.assign(d, { estudios: [1, 2, 3, 4].map((n) => ({ e: g('est' + n), i: g('ind' + n) })), cuadro: g('cuadro') });
-  if (t === 'interconsulta') Object.assign(d, { signos: leerSv(f), cama: g('cama'), consultante: g('consultante'), interconsultado: g('interconsultado'), motivo: g('motivo'), resumen: g('resumen'), medicamentos: g('medicamentos'), medidas: g('medidas') });
+  if (t === 'interconsulta') Object.assign(d, { signos: leerSv(f), cama: g('cama'), consultante: g('consultante'), interconsultado: g('interconsultado'), motivo: g('motivo'), resumen: g('resumen'), criterios: g('criterios'), plan_estudios: g('plan_estudios'), sugerencias: g('sugerencias'), medicamentos: g('medicamentos'), medidas: g('medidas'), pronostico: g('pronostico') });
   if (t === 'historia') {
     d.motivo = g('motivo');
     for (const pre of ['h', 'pp']) { const ns = f.getAll(pre + 'x_n'), vs = f.getAll(pre + 'x_v'); d[pre + '_extra'] = ns.map((n, i) => ({ n: n.trim(), v: (vs[i] || '').trim() })).filter((o) => o.n); }
@@ -776,7 +828,7 @@ function datosDoc(t, f) {
   if (t === 'indicaciones' && !d.meds.length && !d.otras.length) throw new Error('Agrega al menos un medicamento o una indicación');
   if ((t === 'indicaciones' || t === 'receta') && d.meds.some((x) => !x.d || !x.du)) throw new Error('Cada medicamento necesita dosis, vía, frecuencia y duración');
   if (t === 'receta' && !d.meds.length) throw new Error('Agrega al menos un medicamento');
-  if (t === 'evolucion' && !d.evolucion) throw new Error('Escribe la evolución');
+  if (t === 'evolucion' && (!d.evolucion || !d.diagnostico || !d.tratamiento || !d.pronostico)) throw new Error('NOM-004 6.2: la nota de evolución necesita evolución, diagnóstico, tratamiento e indicaciones, y pronóstico');
   if (t === 'egreso' && (!d.procedimiento || !d.egreso)) throw new Error('El resumen de egreso necesita fecha de egreso y resumen clínico');
   if (t === 'imagen' && !d.estudios.some((x) => x.e)) throw new Error('Escribe al menos un estudio');
   return d;
@@ -796,7 +848,7 @@ const firma = (m) => `<div class="firma"><div class="raya"></div><b>${up(m.nombr
 function filaPaciente(p, a, d, lab) {
   const e = edad(p.nacimiento), fh = fmtFecha(d.fecha || a.fecha), sexo = p.sexo === 'F' ? 'FEMENINO' : p.sexo === 'M' ? 'MASCULINO' : 'OTRO';
   return lab ? `<div class="gr gl">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}${celda('F. nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '', 'c')}${celda('Fecha', fh.f, 'c')}</div>`
-    : `<div class="gr gp">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}${celda('Folio', `<b>${a.folio}</b>`, 'c')}${celda('Fecha', fh.f, 'c')}${celda('Hora', fh.h, 'c')}</div>`;
+    : `<div class="gr gp">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}${celda(a.etq || 'Folio', `<b>${a.folio}</b>`, 'c')}${celda('Fecha', fh.f, 'c')}${celda('Hora', fh.h, 'c')}</div>`;
 }
 const diag = (d) => `<div class="gr">${celda('Diagnóstico', `<b>${up(d.diagnostico)}</b>`)}</div>`;
 const svFila = (s = {}) => `<div class="gr g7">${celda('TA (mmHg)', esc(s.ta), 'c')}${celda('FC (lpm)', esc(s.fc), 'c')}${celda('FR (rpm)', esc(s.fr), 'c')}${celda('T° (°C)', esc(s.temp), 'c')}${celda('SAT O2 (%)', esc(s.sat), 'c')}${celda('Peso (kg)', esc(s.peso), 'c')}${celda('Talla', esc(s.talla), 'c')}</div>`;
@@ -822,13 +874,14 @@ function hojaDoc(p, a, doc) {
   }
   if (t === 'evolucion') return `<section class="hoja">${cab()}${banda('NOTA DE EVOLUCIÓN')}${svFila(d.signos)}
     <div class="gr gpl">${celda('Cama', up(d.cama))}${celda('Pendientes y plan (de la consulta)', up(d.pendientes))}</div>
-    <div class="st">Evolución</div>${caja('', d.evolucion, 'alto xl')}${firma(m)}${pie(m)}</section>`;
+    <div class="st">Evolución y actualización del cuadro clínico</div>${caja('', d.evolucion, d.tratamiento !== undefined ? 'alto' : 'alto xl')}
+    ${d.resultados ? caja('Resultados relevantes de estudios', d.resultados, 'med') : ''}${d.tratamiento ? caja('Tratamiento e indicaciones médicas', d.tratamiento, 'med') : ''}${d.pronostico ? caja('Pronóstico', d.pronostico) : ''}${firma(m)}${pie(m)}</section>`;
   if (t === 'egreso') {
     const dias = d.ingreso && d.egreso ? Math.max(0, Math.round((new Date(d.egreso) - new Date(d.ingreso)) / 864e5)) : '';
     return `<section class="hoja eg">${cab()}${banda('RESUMEN DE EGRESO')}<div class="st">Estancia</div>
       <div class="gr g4">${celda('Fecha de ingreso', dmy(d.ingreso), 'c az')}${celda('Fecha de egreso', dmy(d.egreso), 'c az')}${celda('Estancia (días)', `<b>${dias}</b>`, 'c')}${celda('Cama', up(d.cama), 'c az')}</div>
       <div class="st">Diagnósticos y motivo de egreso</div><div class="gr g2">${celda('Diagnóstico de egreso', `<b>${up(d.diagnostico)}</b>`)}${celda('Motivo de egreso', up(d.motivo), 'az')}</div>
-      <div class="st">Resumen clínico</div>${caja('Procedimiento y evolución', String(d.procedimiento || '').toUpperCase(), 'alto az')}${caja('Pendientes y plan', String(d.pendientes || '').toUpperCase(), 'med')}
+      <div class="st">Resumen clínico</div>${caja('Resumen de la evolución y estado actual', String(d.procedimiento || '').toUpperCase(), d.manejo ? 'med az' : 'alto az')}${d.manejo ? caja('Manejo durante la estancia', String(d.manejo).toUpperCase(), 'med') : ''}${caja('Problemas pendientes y plan', String(d.pendientes || '').toUpperCase(), 'med')}${d.factores ? caja('Factores de riesgo', String(d.factores).toUpperCase()) : ''}
       <div class="st">Indicaciones al alta</div>${caja('Dieta', String(d.dieta || '').toUpperCase(), 'az')}${caja('Curación y cuidados', String(d.cuidados || '').toUpperCase(), 'med az')}
       <div class="gr g2">${celda('Próxima cita', dmy(d.proxima), 'c')}${celda('Seguimiento', up(d.seguimiento))}</div>
       ${caja('Datos de alarma: acudir a urgencias si presenta', String(d.alarma || '').toUpperCase(), 'med az')}<div class="st">Pronóstico</div>${caja('', d.pronostico, 'med')}${firma(m)}${pie(m)}</section>`;
@@ -842,7 +895,7 @@ function hojaDoc(p, a, doc) {
     ${d.estudios.map((x, i) => caja('Estudio solicitado ' + (i + 1), String(x.e).toUpperCase(), 'az') + caja('Indicaciones', x.i)).join('')}${caja('Cuadro clínico', d.cuadro, 'alto')}${firma(m)}${pie(m)}</section>`;
   if (t === 'interconsulta') return `<section class="hoja">${cab()}${banda('NOTA DE INTERCONSULTA')}${svFila(d.signos)}
     <div class="gr g3">${celda('Cama', up(d.cama))}${celda('Serv. consultante', up(d.consultante))}${celda('Serv. interconsultado', up(d.interconsultado))}</div>
-    ${caja('Motivo de la interconsulta', d.motivo, 'med')}${caja('Resumen del caso clínico', d.resumen, 'alto')}${caja('Medicamentos', String(d.medicamentos || '').toUpperCase(), 'med')}${caja('Medidas generales', d.medidas, 'med')}${firma(m)}${pie(m)}</section>`;
+    ${caja('Motivo de la interconsulta', d.motivo, 'med')}${caja('Resumen del caso clínico', d.resumen, d.criterios !== undefined ? 'med' : 'alto')}${d.criterios ? caja('Criterios diagnósticos', d.criterios) : ''}${d.plan_estudios ? caja('Plan de estudios', d.plan_estudios) : ''}${d.sugerencias ? caja('Sugerencias diagnósticas y de tratamiento', d.sugerencias, 'med') : ''}${caja('Medicamentos', String(d.medicamentos || '').toUpperCase(), 'med')}${caja('Medidas generales', d.medidas, 'med')}${d.pronostico ? caja('Pronóstico', d.pronostico) : ''}${firma(m)}${pie(m)}</section>`;
   if (t === 'historia') {
     const ant = (pre, lista) => lista.map((x, i) => `<div class="ar"><span>${esc(x)}</span><b>${up(d[pre + i])}</b></div>`).join('')
       + (d[pre + '_extra'] || []).map((o) => `<div class="ar"><span>${esc(o.n)}</span><b>${up(o.v)}</b></div>`).join('');
@@ -987,6 +1040,12 @@ function hojaNota(p, n) {
   const a = { folio: '—', fecha: cuando }, d = { diagnostico: n.diagnostico, fecha: cuando };
   const sv = { ta: s.ta, fc: s.fc, fr: s.fr, temp: s.temp, sat: s.sat, peso: s.peso, talla: s.talla };
   const add = (n.adendas || []).map((x) => `<b>Adenda ${fecha(x.fecha)} · ${esc(x.autor)}:</b> ${esc(x.texto)}`).join('<br>');
+  const sec = seccionesNota(n);
+  if (sec) {
+    let c = {}; try { c = JSON.parse(n.campos); } catch {}
+    const cuerpoNom = sec.filter(([, , t]) => t !== 'signos').map(([k, l, , v]) => caja(l, v, k === 'diagnostico' ? 'az' : 'med')).join('');
+    return `<section class="hoja">${encabezado(m)}${filaPaciente(p, { folio: p.expediente, etq: 'Registro', fecha: cuando }, d)}${banda(up(n.tipo))}${c.signos ? svFila(c.signos) : ''}${cuerpoNom}${add ? `<div class="cj"><label>Adendas</label><div class="v">${add}</div></div>` : ''}${firma(m)}<p class="selloimp">${esc(NOM004.NOTAS[n.tipo].ref)} · firmada electrónicamente el ${fecha(n.firmada)} · sello ${esc((n.sello || '').slice(0, 24))}</p>${pie(m)}</section>`;
+  }
   const cuerpo = n.tipo === 'Nota de evolución'
     ? `<div class="gr gpl">${celda('Cama', up(p.cama))}${celda('Pendientes y plan', up(n.plan))}</div><div class="st">Evolución</div>${caja('', [n.subjetivo, n.objetivo && 'Exploración: ' + n.objetivo, n.pronostico && 'Pronóstico: ' + n.pronostico].filter(Boolean).join('\n\n'), 'alto xl2')}`
     : `${caja('Subjetivo / padecimiento', n.subjetivo, 'med')}${caja('Exploración física', n.objetivo, 'med')}${caja('Plan y tratamiento', n.plan, 'med')}${caja('Pronóstico', n.pronostico)}`;
