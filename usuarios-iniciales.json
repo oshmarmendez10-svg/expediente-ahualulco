@@ -131,5 +131,19 @@
   "rol": "medico",
   "especialidad": null,
   "hash": "$2b$12$2eULbHrp5W9gzrBjX.DDwuGK9I7rDKrINouo6/saziIeOEYNJ0IBW"
+ },
+ {
+  "usuario": "alejandro",
+  "nombre": "Alejandro",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$4k4vFU0wGxIOe3LZ7cm8kOrBhJowIYG/gYnC6AwQWIo6eX/nV8Hu2"
+ },
+ {
+  "usuario": "paulina",
+  "nombre": "Paulina",
+  "rol": "medico",
+  "especialidad": null,
+  "hash": "$2b$12$qPj63adeT4CL5PpuYZWBceoG2O/lxKdXNXtfow.iL/DI1SzZfhW1m"
  }
 ]
