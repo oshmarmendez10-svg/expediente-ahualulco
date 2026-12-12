@@ -749,7 +749,7 @@ function contexto(p, a) {
   }
   return c;
 }
-const faltanDatos = () => ['cedula', 'domicilio', 'universidad'].filter((k) => !me[k]);
+const faltanDatos = () => ['domicilio', 'universidad'].filter((k) => !me[k]);
 // Antecedente adicional escrito por el médico (nombre libre + NO/SÍ y detalle).
 const antExtra = (pre, o = { n: '', v: '' }) => `<div class="ant antx"><input name="${pre}x_n" value="${esc(o.n)}" placeholder="Otro antecedente" aria-label="Nombre del antecedente"><input name="${pre}x_v" value="${esc(o.v || 'NO')}" aria-label="NO o SÍ y el detalle"><button type="button" class="rxquitar" data-antquitar title="Quitar">✕</button></div>`;
 document.addEventListener('click', (e) => {
@@ -758,7 +758,7 @@ document.addEventListener('click', (e) => {
   const q = e.target.closest('[data-antquitar]'); if (q) q.closest('.antx').remove();
 });
 function formularioDoc(p, aSuelta, tSuelto, extra = '') {
-  if (faltanDatos().length) return `<div class="card"><h3>Faltan tus datos para formatos</h3><p>Para emitir formatos con validez, el encabezado debe llevar tu cédula profesional, la institución que expidió tu título y el domicilio del consultorio.</p>
+  if (faltanDatos().length) return `<div class="card"><h3>Faltan tus datos para formatos</h3><p>Para emitir formatos con validez, el encabezado debe llevar la institución que expidió tu título y el domicilio del consultorio. La cédula es opcional: si no la tienes registrada, el formato dice «Cédula profesional: todavía no registrada».</p>
     <div class="row"><button class="btn" data-fmt="perfil">Capturar mis datos</button><button type="button" data-fmt="cancel">Regresar</button></div></div>`;
   const a = aSuelta || p.atenciones.find((x) => x.id === docForm.aid), t = tSuelto || docForm.tipo, cx = contexto(p, a), s = cx.signos || a.signos || {};
   const hc = ultimoDoc(p, 'historia')?.datos || {};
@@ -1009,7 +1009,7 @@ function vistaSolicitudes(p) {
 
 // ---------- firma visible ----------
 function firmaPantalla(m, cuando, sello) {
-  const falta = (v, t) => (v ? esc(v) : `<i class="falta">${t} todavía no registrada</i>`);
+  const falta = (v, t) => (v ? esc(v) : `<i class="falta">todavía no registrada</i>`);
   return `<div class="firmabox"><span class="k">Firma electrónica${cuando ? ' · ' + fecha(cuando) : ''}</span><b class="fnombre">${esc(m.nombre || '')}</b>
     <div class="fdatos"><span>${esc(m.profesion || 'Médico')}${m.cedula_esp && m.especialidad ? ' · Especialidad en ' + esc(m.especialidad) : ''}</span>
     <span>Cédula profesional: ${falta(m.cedula, 'Cédula')}${m.cedula_esp ? ' · Céd. Esp. ' + esc(m.cedula_esp) : ''}</span><span>Universidad: ${falta(m.universidad, 'Universidad')}</span></div>
