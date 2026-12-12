@@ -10,7 +10,7 @@ document.querySelectorAll('img[data-respaldo]').forEach((i) => {
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ESPECIALIDADES = ['Medicina General', 'Urgencias', 'Medicina Interna', 'Ginecología', 'Pediatría', 'Cirugía General', 'Cirugía Vascular', 'Traumatología y Ortopedia', 'Urología', 'Gastroenterología'];
 const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano', 'Consulta externa', 'Alta'];
-const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
+const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
 const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
 
 let vistaLista = 'mios';

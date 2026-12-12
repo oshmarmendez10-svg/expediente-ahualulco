@@ -36,6 +36,12 @@
       [...SV, 1], ['valoracion', 'Valoración preanestésica: antecedentes anestésicos, vía aérea y estado físico', 'area', 1],
       ['riesgo', 'Clasificación del estado físico (ASA) y riesgo anestésico', 'campo', 1], ['plan_anestesico', 'Plan y técnica anestésica', 'area', 1],
       ['diagnostico', 'Diagnóstico', 'area', 1], ['indicaciones', 'Indicaciones preanestésicas (ayuno, medicación previa)', 'area', 0], ['pronostico', 'Pronóstico', 'campo', 0]] },
+    'Nota postanestésica': { ref: 'NOM-004 · 8.7 y NOM-006-SSA3-2011 (anestesiología): nota postanestésica', campos: [
+      ['tecnica_anestesica', 'Técnica anestésica empleada', 'campo', 1], ['medicamentos', 'Medicamentos utilizados', 'area', 1, 'Fármacos, dosis y vía'],
+      ['duracion', 'Duración de la anestesia', 'campo', 1, 'Ej. 1 hora 45 minutos'], ['incidentes', 'Incidentes y accidentes atribuibles a la anestesia', 'campo', 1, 'Si no hubo, escribe «Ninguno»'],
+      ['liquidos', 'Cantidad de sangre o soluciones aplicadas', 'campo', 1], [...SV, 1],
+      ['estado_egreso', 'Estado clínico del paciente a su egreso de quirófano', 'area', 1], ['aldrete', 'Valoración de recuperación (escala de Aldrete)', 'campo', 0],
+      ['plan', 'Plan de manejo y tratamiento inmediato', 'area', 1], ['pronostico', 'Pronóstico', 'campo', 0]] },
     'Nota postoperatoria': { ref: 'NOM-004 · 8.8 nota postoperatoria', campos: [
       ['dx_preop', 'Diagnóstico preoperatorio', 'area', 1], ['op_planeada', 'Operación planeada', 'campo', 1], ['op_realizada', 'Operación realizada', 'campo', 1],
       ['diagnostico', 'Diagnóstico postoperatorio', 'area', 1], ['tecnica', 'Descripción de la técnica quirúrgica', 'area', 1], ['hallazgos', 'Hallazgos transoperatorios', 'area', 1],

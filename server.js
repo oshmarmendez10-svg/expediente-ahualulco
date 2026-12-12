@@ -395,7 +395,7 @@ app.post('/api/diagnosticos/:did/resolver', auth, rol('medico'), (req, res) => {
 
 // ---------- notas médicas (NOM-004) ----------
 const TIPOS_NOTA = ['Historia clínica', 'Nota de urgencias', 'Nota de ingreso', 'Nota de evolución', 'Nota de interconsulta', 'Nota de referencia/traslado',
-  'Nota preoperatoria', 'Nota preanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Nota de consulta externa'];
+  'Nota preoperatoria', 'Nota preanestésica', 'Nota postanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Nota de consulta externa'];
 const NOM004 = require('./public/nom004.js');
 // El sello incluye los apartados NOM-004 cuando existen (las notas anteriores conservan su sello original).
 const selloNota = (n) => sha([n.id, n.paciente_id, n.autor_id, n.tipo, n.subjetivo, n.objetivo, n.diagnostico, n.plan, n.pronostico, n.firmada].concat(n.campos ? [n.campos] : []).join('|'));
@@ -412,7 +412,7 @@ function camposNota(b) {
     }
     const sv = c.signos ? NOM004.SIGNOS.filter(([x]) => c.signos[x]).map(([x, l]) => `${l} ${c.signos[x]}`).join(', ') : '';
     // Columnas generales (resúmenes, búsquedas): se derivan de los apartados.
-    n.subjetivo = c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || '';
+    n.subjetivo = c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || c.estado_egreso || '';
     n.objetivo = sv;
     n.diagnostico = c.diagnostico || '';
     n.plan = c.tratamiento || c.plan || c.plan_qx || c.plan_anestesico || c.terapeutica || c.sugerencias || '';
