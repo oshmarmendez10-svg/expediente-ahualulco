@@ -557,3 +557,31 @@ div.ant.antx{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr) 30px}
 /* botón Agregar nota junto al nombre del paciente */
 .phn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .phn .addnota{padding:8px 14px;font-size:13px;border-radius:999px;white-space:nowrap}
+/* historia clínica por tipo y hoja frontal */
+.hctipo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 12px}
+.hctipo span{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#1f4f78;font-weight:700;margin-right:4px}
+.hctipo button{padding:8px 14px;border:1px solid #c5d3df;border-radius:999px;background:#fff;cursor:pointer;font:inherit;font-size:13.5px}
+.hctipo button[aria-pressed=true]{background:#2a6aa5;border-color:#2a6aa5;color:#fff;font-weight:600}
+.hfront{border:1px solid #c5d3df;border-radius:12px;padding:10px 14px 14px;margin:0 0 12px;background:#f7fbfe}
+.hfront legend{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#1f4f78;font-weight:700;padding:0 6px}
+.hfront h5{margin:12px 0 4px;color:#1f4f78;font-size:12.5px}
+.tdin{overflow-x:auto}
+.tdin table{width:100%;border-collapse:collapse;min-width:420px}
+.tdin th{font-size:11px;text-align:left;color:#4a5d6c;font-weight:600;padding:4px 6px;border-bottom:1px solid #c5d3df}
+.tdin td{padding:3px 4px;border-bottom:1px solid #e4ebf1}
+.tdin td:last-child{width:36px}
+.tdin input{width:100%;padding:5px 4px;font-size:13.5px}
+.chks{display:flex;flex-wrap:wrap;gap:6px 18px;margin:4px 0 8px}
+.antcol{max-width:640px}
+.fmt .hft{width:100%;border-collapse:collapse;margin-top:8px;font-size:8.5pt}
+.fmt .hft th{background:#e4eef6;color:#1f4f78;font-size:7.5pt;text-transform:uppercase;border:1px solid #6f97bb;padding:3px 4px}
+.fmt .hft td{border:1px solid #6f97bb;padding:4px 5px;height:15px}
+.fmt .hft td.c{text-align:center}
+.fmt .hft td.k{color:#1f4f78;font-size:7.5pt;width:24%}
+.fmt .hft.lista td.n{width:26px;color:#1f4f78}
+.fmt .hft.lista td.cod{width:22%}
+.fmt .hft.tabla td{height:14px;font-size:7.5pt}
+.fmt .hfr .hft{margin-top:14px}
+.fmt .ant1{columns:2;column-gap:12px}
+.fmt .ant1 .ar{break-inside:avoid}
+.fmt .sec{break-inside:avoid}

@@ -681,6 +681,10 @@ function guardarDocumento(req, p, tipo, datos) {
     const v = datos, lista = (pre, n) => Array.from({ length: n }, (_, i) => v[pre + i]).filter((x) => x && !/^no$/i.test(String(x).trim()));
     const H = ['Diabetes', 'Hipertensión arterial', 'Cardiopatías', 'Cáncer', 'Enfermedad renal', 'Epilepsia', 'Asma / EPOC', 'Enfermedad tiroidea', 'Enfermedad psiquiátrica', 'Tuberculosis'];
     const P = ['Diabetes', 'Hipertensión arterial', 'Cardiopatías', 'Cáncer', 'Enfermedad renal', 'Epilepsia', 'Asma / EPOC', 'Enfermedad tiroidea', 'Hepatitis', 'VIH'];
+    if (v.hc_tipo === 'pediatrica') {
+      H.splice(0, H.length, 'Cardiopatías', 'Enfermedades respiratorias', 'Convulsiones', 'Tumores', 'Alergias', 'Diabetes', 'Obesidad', 'Hipertensión arterial');
+      P.splice(0, P.length, 'Enfermedades respiratorias y cardiacas', 'Enfermedades gastrointestinales', 'Enfermedades genitourinarias', 'Enfermedades exantemáticas', 'Enfermedades neurológicas', 'Enfermedades dermatológicas y alérgicas', 'Traumatismos y cirugías', 'Transfusiones', 'Secuelas y otros problemas');
+    }
     const resumen = (pre, nombres) => nombres.map((n, i) => (v[pre + i] && !/^no$/i.test(String(v[pre + i]).trim()) ? `${n}: ${v[pre + i]}` : null)).filter(Boolean).join('; ') || 'Negados';
     db.prepare('UPDATE pacientes SET hc_padecimiento=?, hc_heredofamiliares=?, hc_patologicos=?, hc_no_patologicos=?, actualizado=? WHERE id=?')
       .run(txt(v.padecimiento), resumen('h', H), [resumen('pp', P), v.quirurgicos && !/^no$/i.test(v.quirurgicos) ? 'Quirúrgicos: ' + v.quirurgicos : null, v.traumaticos && !/^no$/i.test(v.traumaticos) ? 'Traumáticos: ' + v.traumaticos : null].filter(Boolean).join('; '),
