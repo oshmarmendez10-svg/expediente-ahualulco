@@ -1432,8 +1432,15 @@ function hojaNota(p, n) {
   const sec = seccionesNota(n);
   if (sec) {
     let c = {}; try { c = JSON.parse(n.campos); } catch {}
-    const cuerpoNom = sec.filter(([, , t]) => t !== 'signos').map(([k, l, , v]) => caja(l, v, k === 'diagnostico' ? 'az' : 'med')).join('');
-    return `<section class="hoja">${encabezado(m)}${filaPaciente(p, { folio: p.expediente, etq: 'Registro', fecha: cuando }, d)}${banda(up(n.tipo))}${c.signos ? svFila(c.signos) : ''}${cuerpoNom}${add ? `<div class="cj"><label>Adendas</label><div class="v">${add}</div></div>` : ''}${firma(m)}<p class="selloimp">${esc(NOM004.NOTAS[n.tipo].ref)} · firmada electrónicamente el ${fecha(n.firmada)} · sello ${esc((n.sello || '').slice(0, 24))}</p>${pie(m)}</section>`;
+    // Datos cortos (fechas, motivo, pronóstico…) en renglones de celdas; los textos largos en recuadros.
+    const cortos = sec.filter(([, , t]) => t === 'campo' || t === 'fecha'), largos = sec.filter(([, , t]) => t === 'area');
+    let cuerpoNom = '';
+    for (let i = 0; i < cortos.length; i += 3) cuerpoNom += `<div class="gr g3n">${cortos.slice(i, i + 3).map(([, l, , v]) => celda(esc(l), up(v))).join('')}</div>`;
+    cuerpoNom += largos.map(([k, l, , v]) => caja(l, v, k === 'diagnostico' ? 'az' : '')).join('');
+    // Nota de egreso impresa: espacio para que el paciente (o su familiar responsable) firme en pluma.
+    const firmaPac = n.tipo === 'Nota de egreso' ? `<p class="fxtxt egrfirma">Recibí la nota de egreso, el plan de manejo, las recomendaciones para la vigilancia ambulatoria y la explicación de los signos de alarma.</p>
+      <div class="fxfirmas"><div class="fl"><b>${up(p.nombre + ' ' + p.apellidos)}</b><span>Nombre y firma del paciente</span></div><div class="fl"><b>&nbsp;</b><span>Nombre, firma y parentesco del familiar responsable</span></div></div>` : '';
+    return `<section class="hoja">${encabezado(m)}${filaPaciente(p, { folio: p.expediente, etq: 'Registro', fecha: cuando }, d)}${banda(up(n.tipo))}${c.signos ? svFila(c.signos) : ''}${cuerpoNom}${add ? `<div class="cj"><label>Adendas</label><div class="v">${add}</div></div>` : ''}${firmaPac}${firma(m)}<p class="selloimp">${esc(NOM004.NOTAS[n.tipo].ref)} · firmada electrónicamente el ${fecha(n.firmada)} · sello ${esc((n.sello || '').slice(0, 24))}</p>${pie(m)}</section>`;
   }
   const cuerpo = n.tipo === 'Nota de evolución'
     ? `<div class="gr gpl">${celda('Cama', up(p.cama))}${celda('Pendientes y plan', up(n.plan))}</div><div class="st">Evolución</div>${caja('', [n.subjetivo, n.objetivo && 'Exploración: ' + n.objetivo, n.pronostico && 'Pronóstico: ' + n.pronostico].filter(Boolean).join('\n\n'), 'alto xl2')}`

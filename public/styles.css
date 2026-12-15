@@ -632,3 +632,6 @@ div.ant.antx{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr) 30px}
 .fmt .fxrevc{min-height:175mm;padding:0 8px;font-size:9.5pt;line-height:18px;background:repeating-linear-gradient(#fff 0,#fff 17px,#9fbbd6 17px,#9fbbd6 18px)}
 .fmt .fxrevc.corto{min-height:32mm}
 .fmt .fxrevc p{margin:0}
+.fmt .egrfirma{margin-top:14px;font-size:8.5pt}
+.fmt .egrfirma + .fxfirmas{margin-top:38px;margin-bottom:6px}
+.fmt .gr.g3n{display:grid;grid-template-columns:repeat(3,1fr);margin-top:6px}
