@@ -554,3 +554,6 @@ div.ant.antx{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr) 30px}
 /* opiniones del caso */
 .note.opinion{border-left:3px solid #2a6aa5}
 .ro .lnk{background:none;border:0;padding:0;color:#1f4f78;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+/* botón Agregar nota junto al nombre del paciente */
+.phn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.phn .addnota{padding:8px 14px;font-size:13px;border-radius:999px;white-space:nowrap}

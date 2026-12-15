@@ -230,7 +230,10 @@ function render() {
   const alg = !p.clinico ? '<div class="alg none">Información clínica restringida para tu perfil</div>'
     : p.alergias.length ? `<div class="alg">Alergias: ${p.alergias.map((a) => `<span>${esc(a.sustancia)}${a.reaccion ? ' (' + esc(a.reaccion) + ')' : ''}</span>`).join('')}</div>`
     : '<div class="alg none">Sin alergias registradas</div>';
-  $('#view').innerHTML = `<section class="ph"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>
+  // Junto al nombre: el tratante agrega una nota médica; cualquier otro médico, una nota de opinión firmada.
+  const bNota = edMed() ? '<button type="button" class="btn sm addnota" data-qa="not">+ Agregar nota</button>'
+    : esMed() ? '<button type="button" class="btn sm addnota" data-qa="op" title="El paciente es de otro médico: tu nota queda como opinión firmada">+ Agregar nota</button>' : '';
+  $('#view').innerHTML = `<section class="ph"><div class="phn"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>${bNota}</div>
     <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span>${p.curp ? '' : '<span class="tag u" title="Complétala en Datos del paciente">CURP pendiente</span>'}<span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
