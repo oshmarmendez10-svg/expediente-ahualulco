@@ -434,13 +434,13 @@ function faltaParaFirmar(n) {
 // contraseña al guardar y queda fija; el sello encadena cada opinión con la anterior del mismo paciente.
 app.post('/api/pacientes/:id/opiniones', auth, rol('medico'), pacienteOk, async (req, res) => {
   const texto = txt(req.body?.texto, 8000);
-  if (!texto || texto.length < 3) return err(res, 400, 'Escribe tu opinión del caso');
+  if (!texto || texto.length < 3) return err(res, 400, 'Escribe tu nota de seguimiento');
   if (!(await confirmaPassword(req, res))) return;
   const fecha = ahora(), pf = JSON.stringify(perfil(req.user));
   const previo = db.prepare('SELECT sello FROM opiniones WHERE paciente_id = ? ORDER BY id DESC LIMIT 1').get(req.pac.id)?.sello || '';
   const sello = sha([previo, req.pac.id, req.user.id, texto, fecha, pf].join('|'));
   const r = db.prepare('INSERT INTO opiniones (paciente_id, autor_id, texto, fecha, perfil, sello) VALUES (?,?,?,?,?,?)').run(req.pac.id, req.user.id, texto, fecha, pf, sello);
-  log(req, 'Firmó opinión del caso', req.pac.id, `Opinión #${r.lastInsertRowid}`);
+  log(req, 'Firmó nota de seguimiento', req.pac.id, `Nota de seguimiento #${r.lastInsertRowid}`);
   res.json({ ok: true, id: Number(r.lastInsertRowid), sello });
 });
 // Verifica que ninguna opinión del paciente se haya alterado (recalcula la cadena completa).

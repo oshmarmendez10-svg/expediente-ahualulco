@@ -207,7 +207,7 @@ $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pi
 
 // ---------- expediente ----------
 function tabsRol() {
-  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Opiniones'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
   if (me.rol === 'recepcion') return t.filter(([k]) => k === 'dat');
   if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
   return t;
@@ -232,12 +232,12 @@ function render() {
     : '<div class="alg none">Sin alergias registradas</div>';
   // Junto al nombre: el tratante agrega una nota médica; cualquier otro médico, una nota de opinión firmada.
   const bNota = edMed() ? '<button type="button" class="btn sm addnota" data-qa="not">+ Agregar nota</button>'
-    : esMed() ? '<button type="button" class="btn sm addnota" data-qa="op" title="El paciente es de otro médico: tu nota queda como opinión firmada">+ Agregar nota</button>' : '';
+    : esMed() ? '<button type="button" class="btn sm addnota" data-qa="op" title="El paciente es de otro médico: tu nota queda como nota de seguimiento firmada">+ Agregar nota</button>' : '';
   $('#view').innerHTML = `<section class="ph"><div class="phn"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>${bNota}</div>
     <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span>${p.curp ? '' : '<span class="tag u" title="Complétala en Datos del paciente">CURP pendiente</span>'}<span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
-    ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Sí puedes dar <button type="button" class="lnk" data-qa="op">tu opinión del caso</button> y firmarla. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
+    ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Sí puedes agregar <button type="button" class="lnk" data-qa="op">una nota de seguimiento</button> y firmarla. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
     ${edMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Recetas</button><button data-qa="ind">Indicaciones</button><button data-qa="hc">Historia clínica</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : esMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : p.clinico ? `<div class="qa"><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>` : ''}</section>
@@ -555,10 +555,10 @@ $('#view').addEventListener('submit', async (e) => {
       toast(`Folio ${r.folio} asignado`); docForm = null; return recargar();
     }
     if (tipo === 'opinion') {
-      const texto = (fd.get('texto') || '').trim(); if (texto.length < 3) throw new Error('Escribe tu opinión del caso');
-      const pw = await pedirPassword('Firmar mi opinión del caso', '<p class="mut">Una vez firmada no se puede editar ni borrar.</p>'); if (!pw) return;
+      const texto = (fd.get('texto') || '').trim(); if (texto.length < 3) throw new Error('Escribe tu nota de seguimiento');
+      const pw = await pedirPassword('Firmar nota de seguimiento', '<p class="mut">Una vez firmada no se puede editar ni borrar.</p>'); if (!pw) return;
       await api(`/api/pacientes/${id}/opiniones`, { method: 'POST', body: { texto, password: pw.password } });
-      toast('Opinión firmada'); return recargar();
+      toast('Nota de seguimiento firmada'); return recargar();
     }
     if (tipo === 'docsuelto') {
       const t = f.dataset.tipo, datos = datosDoc(t, fd), para = fd.get('para_id');
@@ -624,7 +624,7 @@ $('#view').addEventListener('click', async (e) => {
       const pw = await pedirPassword('Agregar adenda', '<label>Texto de la adenda<textarea name="texto" required></textarea></label>'); if (!pw) return;
       await api(`/api/notas/${id}/adendas`, { method: 'POST', body: { texto: pw.datos.get('texto'), password: pw.password } }); toast('Adenda agregada');
     }
-    if (a === 'verOpi') { const r = await api(`/api/pacientes/${cur}/opiniones/verificar`); toast(r.ok ? 'Íntegras: ninguna opinión ha cambiado desde su firma' : 'ALERTA: alguna opinión no coincide con su sello', !r.ok); return; }
+    if (a === 'verOpi') { const r = await api(`/api/pacientes/${cur}/opiniones/verificar`); toast(r.ok ? 'Íntegras: ninguna nota de seguimiento ha cambiado desde su firma' : 'ALERTA: alguna nota de seguimiento no coincide con su sello', !r.ok); return; }
     if (a === 'verificar') { const r = await api(`/api/notas/${id}/verificar`); toast(r.integra ? 'Íntegra: la nota no ha cambiado desde su firma' : 'ALERTA: la nota no coincide con su sello', !r.integra); return; }
     if (a === 'addAlergia') return openDlg('<h3>Registrar alergia</h3><label>Sustancia o medicamento<input name="sustancia" required></label><label>Reacción<input name="reaccion"></label>',
       async (f) => { await api(`/api/pacientes/${cur}/alergias`, { method: 'POST', body: Object.fromEntries(f) }); toast('Alergia registrada'); recargar(); });
@@ -979,7 +979,7 @@ function expedienteHtml(p) {
     ${sec(`Notas médicas (${notas.length})`, notas.map((n) => `<article class="xn"><header><b>${esc(n.tipo)}</b> · ${fecha(n.firmada || n.creada)} · ${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}${n.cedula ? ' · Céd. ' + esc(n.cedula) : ''}</header>
       ${n.subjetivo ? `<p><i>Subjetivo:</i> ${esc(n.subjetivo)}</p>` : ''}${n.objetivo ? `<p><i>Exploración:</i> ${esc(n.objetivo)}</p>` : ''}${n.diagnostico ? `<p><i>Diagnóstico:</i> ${esc(n.diagnostico)}</p>` : ''}${n.plan ? `<p><i>Plan:</i> ${esc(n.plan)}</p>` : ''}${n.pronostico ? `<p><i>Pronóstico:</i> ${esc(n.pronostico)}</p>` : ''}
       ${(n.adendas || []).map((a) => `<p class="xa"><i>Adenda ${fecha(a.fecha)} · ${esc(a.autor)}:</i> ${esc(a.texto)}</p>`).join('')}<p class="sello">Firmada · sello ${esc((n.sello || '').slice(0, 16))}…</p></article>`).join('') || '<p>Sin notas firmadas.</p>')}
-    ${(p.opiniones || []).length ? sec(`Opiniones de médicos sobre el caso (${p.opiniones.length})`, p.opiniones.map((o, k) => `<article class="xn"><header><b>Opinión ${k + 1}</b> · ${esc(o.autor)}${o.especialidad ? ' · ' + esc(o.especialidad) : ''} · firmada ${fecha(o.fecha)}</header><p>${esc(o.texto).replace(/\n/g, '<br>')}</p><small class="mut">Sello ${esc(o.sello.slice(0, 24))}</small></article>`).join('')) : ''}
+    ${(p.opiniones || []).length ? sec(`Notas de seguimiento (${p.opiniones.length})`, p.opiniones.map((o, k) => `<article class="xn"><header><b>Nota de seguimiento ${k + 1}</b> · ${esc(o.autor)}${o.especialidad ? ' · ' + esc(o.especialidad) : ''} · firmada ${fecha(o.fecha)}</header><p>${esc(o.texto).replace(/\n/g, '<br>')}</p><small class="mut">Sello ${esc(o.sello.slice(0, 24))}</small></article>`).join('')) : ''}
     ${sec('Atenciones y formatos', p.atenciones.length ? `<table class="xt"><thead><tr><th>Folio</th><th>Tipo</th><th>Fecha</th><th>Médico</th><th>Diagnóstico</th><th>Formatos</th></tr></thead><tbody>${p.atenciones.map((a) => `<tr><td>${a.folio}</td><td>${esc(a.tipo)}</td><td>${fecha(a.fecha)}</td><td>${esc(a.medico)}</td><td>${esc(a.diagnostico || '')}</td><td>${a.documentos.map((d) => `<button class="link np" data-fmt="print" data-aid="${a.id}" data-did="${d.id}">${esc(FORMATOS[d.tipo])}</button><span class="po">${esc(FORMATOS[d.tipo])}</span>`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>` : '<p>Sin atenciones con folio.</p>')}
     ${sec('Signos vitales', p.signos.length ? `<table class="xt"><thead><tr><th>Fecha</th><th>TA</th><th>FC</th><th>FR</th><th>Temp</th><th>SatO₂</th><th>Glucosa</th><th>Peso</th><th>Registró</th></tr></thead><tbody>${p.signos.map((x) => `<tr><td>${fecha(x.fecha)}</td><td>${esc(x.ta || '—')}</td><td>${x.fc ?? '—'}</td><td>${x.fr ?? '—'}</td><td>${x.temp ?? '—'}</td><td>${x.sat ?? '—'}</td><td>${x.glucosa ?? '—'}</td><td>${x.peso ?? '—'}</td><td>${esc(x.registro)}</td></tr>`).join('')}</tbody></table>` : '<p>Sin registros.</p>')}
     ${sec('Laboratorio e imagen', p.estudios.length ? `<table class="xt"><thead><tr><th>Fecha</th><th>Estudio</th><th>Resultado</th><th>Estado</th></tr></thead><tbody>${p.estudios.map((x) => `<tr><td>${fecha(x.fecha)}</td><td>${esc(x.tipo)}: ${esc(x.nombre)}</td><td>${esc(x.resultado || '—')}</td><td>${esc(x.estado)}</td></tr>`).join('')}</tbody></table>` : '<p>Sin estudios.</p>')}
@@ -1034,21 +1034,21 @@ function vistaIndicaciones(p) {
 // ---------- opiniones de varios médicos sobre el mismo caso ----------
 function vistaOpiniones(p) {
   const ops = p.opiniones || [];
-  const form = esMed() ? `<form class="card" data-form="opinion"><h3>Mi opinión del caso</h3>
-    <p class="mut">Cualquier médico del hospital puede opinar sobre este paciente, aunque no sea el tratante. Se firma con tu contraseña y, una vez firmada, no se puede editar ni borrar. Cada opinión queda después de la anterior.</p>
-    <label>Opinión<textarea name="texto" required minlength="3" placeholder="Valoración, impresión diagnóstica, sugerencias de estudio o de tratamiento…"></textarea></label>
-    <div class="row"><button class="btn">Firmar mi opinión</button></div></form>` : '';
-  const lista = `<div class="card"><h3>Opiniones del caso <span class="tag">${ops.length}</span></h3>
+  const form = esMed() ? `<form class="card" data-form="opinion"><h3>Nueva nota de seguimiento</h3>
+    <p class="mut">Cualquier médico del hospital puede agregar una nota de seguimiento a este paciente, aunque no sea el tratante. Se firma con tu contraseña y, una vez firmada, no se puede editar ni borrar. Cada nota queda después de la anterior.</p>
+    <label>Nota de seguimiento<textarea name="texto" required minlength="3" placeholder="Valoración, impresión diagnóstica, sugerencias de estudio o de tratamiento…"></textarea></label>
+    <div class="row"><button class="btn">Firmar nota de seguimiento</button></div></form>` : '';
+  const lista = `<div class="card"><h3>Notas de seguimiento <span class="tag">${ops.length}</span></h3>
     ${ops.length ? `<div class="row"><button data-prev="opiniones">Vista previa de todas</button><button data-imp="opiniones">Imprimir todas</button><button data-act="verOpi">Verificar integridad</button></div>` : ''}
-    ${ops.map((o, i) => `<article class="note opinion"><header><b>Opinión ${i + 1}</b><span class="tag ok">✓ Firmada</span>${o.especialidad ? `<span class="tag">${esc(o.especialidad)}</span>` : ''}</header>
+    ${ops.map((o, i) => `<article class="note opinion"><header><b>Nota de seguimiento ${i + 1}</b><span class="tag ok">✓ Firmada</span>${o.especialidad ? `<span class="tag">${esc(o.especialidad)}</span>` : ''}</header>
       <p>${esc(o.texto).replace(/\n/g, '<br>')}</p>${firmaPantalla(o.perfil || { nombre: o.autor }, o.fecha, o.sello)}
-      <div class="row"><button data-prev="opinion" data-id="${o.id}">Vista previa</button><button data-imp="opinion" data-id="${o.id}">Imprimir</button></div></article>`).join('') || '<p class="empty">Todavía no hay opiniones de otros médicos.</p>'}</div>`;
+      <div class="row"><button data-prev="opinion" data-id="${o.id}">Vista previa</button><button data-imp="opinion" data-id="${o.id}">Imprimir</button></div></article>`).join('') || '<p class="empty">Todavía no hay notas de seguimiento.</p>'}</div>`;
   return form + lista;
 }
 const hojaOpinion = (p, o, i) => {
   const m = o.perfil || { nombre: o.autor };
-  return `<section class="hoja">${encabezado(m)}${filaPaciente(p, { folio: p.expediente, etq: 'Registro', fecha: o.fecha }, { fecha: o.fecha })}${banda(`OPINIÓN MÉDICA DEL CASO · ${i + 1}`)}
-    ${caja('Opinión', o.texto, 'alto xl')}${firma(m)}<p class="selloimp">Firmada electrónicamente el ${fecha(o.fecha)} · sello ${esc((o.sello || '').slice(0, 24))}</p>${pie(m)}</section>`;
+  return `<section class="hoja">${encabezado(m)}${filaPaciente(p, { folio: p.expediente, etq: 'Registro', fecha: o.fecha }, { fecha: o.fecha })}${banda(`NOTA DE SEGUIMIENTO · ${i + 1}`)}
+    ${caja('Nota de seguimiento', o.texto, 'alto xl')}${firma(m)}<p class="selloimp">Firmada electrónicamente el ${fecha(o.fecha)} · sello ${esc((o.sello || '').slice(0, 24))}</p>${pie(m)}</section>`;
 };
 
 let solForm = null; // 'laboratorio' | 'imagen'

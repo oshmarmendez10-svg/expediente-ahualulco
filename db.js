@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS solicitudes (
 CREATE TRIGGER IF NOT EXISTS solicitud_fija BEFORE UPDATE ON solicitudes WHEN OLD.estado <> 'Pendiente' BEGIN SELECT RAISE(ABORT, 'La solicitud ya fue respondida y no se puede modificar'); END;
 CREATE TRIGGER IF NOT EXISTS solicitud_sin_borrar BEFORE DELETE ON solicitudes BEGIN SELECT RAISE(ABORT, 'Las solicitudes no se borran'); END;
 CREATE INDEX IF NOT EXISTS ix_sol_para ON solicitudes(para_id, estado);
--- Opiniones de otros médicos sobre el caso: cada una se firma con la contraseña de su autor, queda
+-- Notas de seguimiento (antes «opiniones») de cualquier médico sobre el caso: cada una se firma con la contraseña de su autor, queda
 -- encadenada a la anterior del mismo paciente (sello) y no se puede modificar ni borrar.
 CREATE TABLE IF NOT EXISTS opiniones (
   id INTEGER PRIMARY KEY,
@@ -231,8 +231,10 @@ CREATE TABLE IF NOT EXISTS opiniones (
   perfil TEXT,
   sello TEXT NOT NULL
 );
-CREATE TRIGGER IF NOT EXISTS opinion_fija BEFORE UPDATE ON opiniones BEGIN SELECT RAISE(ABORT, 'Una opinión firmada no se puede modificar'); END;
-CREATE TRIGGER IF NOT EXISTS opinion_sin_borrar BEFORE DELETE ON opiniones BEGIN SELECT RAISE(ABORT, 'Las opiniones firmadas no se borran'); END;
+DROP TRIGGER IF EXISTS opinion_fija;
+DROP TRIGGER IF EXISTS opinion_sin_borrar;
+CREATE TRIGGER opinion_fija BEFORE UPDATE ON opiniones BEGIN SELECT RAISE(ABORT, 'Una nota de seguimiento firmada no se puede modificar'); END;
+CREATE TRIGGER opinion_sin_borrar BEFORE DELETE ON opiniones BEGIN SELECT RAISE(ABORT, 'Las notas de seguimiento firmadas no se borran'); END;
 CREATE INDEX IF NOT EXISTS ix_opi_pac ON opiniones(paciente_id, id);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
