@@ -311,7 +311,8 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
   if (r === 'admin') return err(res, 403, 'El administrador no tiene acceso a expedientes.');
   const tratante = p.tratante_id ? q.usuarioPorId.get(p.tratante_id) : null;
   const base = {
-    id: p.id, expediente: p.expediente, nombre: p.nombre, apellidos: p.apellidos, nacimiento: p.nacimiento, sexo: p.sexo,
+    tratante_cedula: tratante?.cedula || null,
+    id: p.id, expediente: p.expediente, creado: p.creado, nombre: p.nombre, apellidos: p.apellidos, nacimiento: p.nacimiento, sexo: p.sexo,
     curp: p.curp, telefono: p.telefono, direccion: p.direccion, contacto_emergencia: p.contacto_emergencia, sangre: p.sangre,
     area: p.area, cama: p.cama, especialidad: p.especialidad, tratante_id: p.tratante_id, tratante: tratante?.nombre || null,
     consentimiento_privacidad: !!p.consentimiento_privacidad, puede_editar: puedeEscribir(req.user, p),

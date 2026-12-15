@@ -392,7 +392,7 @@ const VISTAS = {
       ${r.indicaciones ? `<p><span class="k">Indicaciones</span>${esc(r.indicaciones)}</p>` : ''}<div class="row"><button data-act="imprimir" data-id="${r.id}">Imprimir</button></div></div>`).join('') || '<p class="empty">Sin recetas.</p>'}</div>`,
   dat: (p) => (esMed() && !p.puede_editar ? `<div class="card"><h3>Datos del paciente</h3><dl><dt>Nombre</dt><dd>${esc(p.nombre)} ${esc(p.apellidos)}</dd><dt>Nacimiento</dt><dd>${esc(p.nacimiento)}</dd><dt>Teléfono</dt><dd>${esc(p.telefono || '—')}</dd><dt>Área</dt><dd>${esc(p.area)}</dd><dt>Tratante</dt><dd>${esc(p.tratante || '—')}</dd></dl></div>`
     : `<form class="card" data-form="paciente"><h3>Datos del paciente</h3>${camposPaciente(p)}<div class="row"><button class="btn">Guardar cambios</button></div></form>`),
-  completo: (p) => `<div class="row expbar"><button class="btn" data-qa="imprimirExp">Imprimir expediente completo</button><button data-qa="res">Volver al resumen</button></div><div class="expc">${expedienteHtml(p)}</div>`,
+  completo: (p) => `<div class="row expbar"><button class="btn" data-qa="imprimirExp">Imprimir expediente completo</button><button data-qa="res">Volver al resumen</button></div><div class="fmt hfpant">${hojaFrontal(p, hojaFrontalActual(p))}</div><div class="expc">${expedienteHtml(p)}</div>`,
   bit: () => '<div class="card"><h3>Bitácora del expediente</h3><div id="bitTabla" class="empty">Cargando…</div></div>',
 };
 const rxFila = () => `<div class="rxitem"><label>Medicamento<input name="medicamento" placeholder="Paracetamol 500 mg"></label><label>Dosis y vía<input name="dosis" placeholder="1 tableta VO cada 8 horas"></label><label>Duración<input name="duracion" placeholder="5 días"></label><button type="button" class="link" data-act="rxMenos">Quitar</button></div>`;
@@ -819,12 +819,30 @@ function hojaFrontalForm(p) {
     <h5>Procedimientos</h5>${tablaDin('hfp', HF_PROC, [], 1, 8)}</fieldset>`;
 }
 const leerHojaFrontal = (f) => { const g = (k) => (f.get(k) || '').trim(); return { ingreso: g('hf_ingreso'), egreso: g('hf_egreso'), causa: g('hf_causa'), resp: g('hf_resp'), clave: g('hf_clave'), tipo: g('hf_tipo'), via: g('hf_via'), staff: g('hf_staff'), local: g('hf_local'), legal: g('hf_legal'), consultantes: leerTabla(f, 'hfc', HF_CONS), dx: leerTabla(f, 'hfd', HF_DX), proc: leerTabla(f, 'hfp', HF_PROC) }; };
+// Hoja frontal del expediente con los datos actuales: toma la de la última historia clínica y la completa
+// con el tratante, los médicos que han escrito en el expediente, los diagnósticos activos y los procedimientos.
+function hojaFrontalActual(p) {
+  const base = ultimoDoc(p, 'historia')?.datos?.hf || {};
+  const campos = (n) => { try { return n.campos ? JSON.parse(n.campos) : {}; } catch { return {}; } };
+  const firmadas = (p.notas || []).filter((n) => n.estado === 'firmada');
+  const egreso = firmadas.filter((n) => n.tipo === 'Nota de egreso').map(campos).pop() || {};
+  const fechas = (p.atenciones || []).map((a) => a.fecha).filter(Boolean).sort();
+  const cons = new Map((base.consultantes || []).filter((c) => c.n).map((c) => [c.n, c]));
+  for (const n of firmadas) if (n.autor && n.autor !== p.tratante && !cons.has(n.autor)) cons.set(n.autor, { n: n.autor, c: n.cedula || '' });
+  for (const o of p.opiniones || []) if (o.autor !== p.tratante && !cons.has(o.autor)) cons.set(o.autor, { n: o.autor, c: o.perfil?.cedula || '' });
+  const dx = [...(base.dx || [])];
+  for (const x of (p.diagnosticos || []).filter((x) => x.activo !== 0)) if (!dx.some((y) => (y.c && y.c === x.cie10) || y.d === x.descripcion)) dx.push({ d: x.descripcion, c: x.cie10 });
+  const proc = [...(base.proc || [])];
+  for (const n of firmadas.filter((n) => n.tipo === 'Nota postoperatoria')) { const c = campos(n); if (c.op_realizada && !proc.some((y) => y.d === c.op_realizada)) proc.push({ d: c.op_realizada, c: '' }); }
+  return { hf: { ...base, ingreso: base.ingreso || egreso.fecha_ingreso || (fechas[0] ? fechas[0].slice(0, 10) : p.creado ? new Date(p.creado.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA') : ''), egreso: base.egreso || egreso.fecha_egreso || '', causa: base.causa || egreso.motivo_egreso || '',
+    resp: p.tratante || base.resp || '', clave: p.tratante_cedula || (p.tratante && base.resp && base.resp !== p.tratante ? '' : base.clave || ''), consultantes: [...cons.values()].slice(0, 4), dx: dx.slice(0, 8), proc: proc.slice(0, 8) } };
+}
 function hojaFrontal(p, d, m) {
   const h = d.hf || {}, e = edad(p.nacimiento), dmy = (x) => (x ? x.split('-').reverse().join('/') : '');
   const filas = (arr, n, a, b) => { const r = [...(arr || [])]; while (r.length < n) r.push({}); return r.map((o, i) => `<tr><td class="n">${i + 1}.-</td><td>${up(o[a])}</td><td class="cod">${up(o[b])}</td></tr>`).join(''); };
   const cons = [...(h.consultantes || [])]; while (cons.length < 4) cons.push({});
   const der = [['Tipo de paciente', h.tipo], ['Vía de ingreso', h.via], ['Staff / invitado', h.staff], ['Local / foráneo', h.local], ['Médico legal', h.legal]];
-  return `<section class="hoja pg hfr">${encabezado(m)}${banda('HOJA FRONTAL')}
+  return `<section class="hoja pg hfr"><div class="fh"><img src="/img/logo.png" alt=""><div class="dr"><b>Hoja frontal</b></div><div class="hs">HOSPITAL DE<small>ESPECIALIDADES MÉDICAS</small>AHUALULCO</div></div>
     <table class="hft"><tr><th>Registro</th><th colspan="2">Nombre</th><th colspan="2">Fecha de nacimiento</th></tr>
       <tr><td class="c">${esc(p.expediente)}</td><td colspan="2">${up(p.nombre + ' ' + p.apellidos)}</td><td colspan="2" class="c">${dmy(p.nacimiento)}</td></tr>
       <tr><th>Fecha de ingreso</th><th>Fecha de egreso</th><th>Causa</th><th>Sexo</th><th>Edad</th></tr>
@@ -833,7 +851,7 @@ function hojaFrontal(p, d, m) {
       <tr><td class="k">Médico responsable</td><td class="c">${up(h.clave)}</td><td>${up(h.resp)}</td><td class="k">${der[0][0]}</td><td>${up(der[0][1])}</td></tr>
       ${cons.slice(0, 4).map((c, i) => `<tr><td class="k">Médico consultante</td><td class="c">${up(c.c)}</td><td>${up(c.n)}</td><td class="k">${der[i + 1][0]}</td><td>${up(der[i + 1][1])}</td></tr>`).join('')}</table>
     <table class="hft lista"><tr><th></th><th>Diagnósticos comprobados</th><th>Código</th></tr>${filas(h.dx, 8, 'd', 'c')}</table>
-    <table class="hft lista"><tr><th></th><th>Procedimientos</th><th>Código</th></tr>${filas(h.proc, 8, 'd', 'c')}</table>${pie(m)}</section>`;
+    <table class="hft lista"><tr><th></th><th>Procedimientos</th><th>Código</th></tr>${filas(h.proc, 8, 'd', 'c')}</table>${m ? pie(m) : ''}</section>`;
 }
 // Apartados propios de cada tipo. Campo: [clave, etiqueta, tipo] con tipo 'c' (renglón), 'a' (área), 'f' (fecha), ['opciones'].
 const HEREDO_PED = ['Cardiopatías', 'Enfermedades respiratorias', 'Convulsiones', 'Tumores', 'Alergias', 'Diabetes', 'Obesidad', 'Hipertensión arterial'];
@@ -1124,7 +1142,7 @@ function expedienteHtml(p) {
     ${p.recetas.length ? sec('Recetas anteriores', p.recetas.map((r) => `<p><b>Receta #${r.id}</b> · ${fecha(r.fecha)} · ${esc(r.medico)}: ${r.items.map((i) => esc(i.medicamento) + ' (' + esc(i.dosis) + ')').join('; ')}</p>`).join('')) : ''}`;
 }
 function imprimirExpediente() {
-  $('#print').innerHTML = `<div class="fmt expc">${expedienteHtml(ch)}</div>`;
+  $('#print').innerHTML = `<div class="fmt">${hojaFrontal(ch, hojaFrontalActual(ch))}</div><div class="fmt expc">${expedienteHtml(ch)}</div>`;
   window.print();
 }
 
