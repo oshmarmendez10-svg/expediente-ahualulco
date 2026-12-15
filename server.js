@@ -292,6 +292,18 @@ app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req,
   res.json(p);
 });
 
+// Hoja frontal: datos de ingreso, médicos, diagnósticos comprobados y procedimientos. Cada cambio queda en la bitácora.
+app.put('/api/pacientes/:id/hoja-frontal', auth, rol('medico', 'enfermeria'), pacienteOk, escritura, (req, res) => {
+  const b = req.body || {}, t = (v, n = 200) => txt(v, n) || '';
+  const lista = (arr, ks, max) => (Array.isArray(arr) ? arr : []).slice(0, max).map((o) => Object.fromEntries(ks.map((k) => [k, t(o?.[k])]))).filter((o) => Object.values(o).some(Boolean));
+  const fecha = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : '');
+  const hf = { ingreso: fecha(b.ingreso), egreso: fecha(b.egreso), causa: t(b.causa, 300), resp: t(b.resp), clave: t(b.clave, 40), tipo: t(b.tipo, 40), via: t(b.via, 60), staff: t(b.staff, 20), local: t(b.local, 20), legal: t(b.legal, 5),
+    consultantes: lista(b.consultantes, ['n', 'c'], 4), dx: lista(b.dx, ['d', 'c'], 8), proc: lista(b.proc, ['d', 'c'], 8) };
+  db.prepare('UPDATE pacientes SET hoja_frontal = ?, actualizado = ? WHERE id = ?').run(JSON.stringify(hf), ahora(), req.pac.id);
+  log(req, 'Actualizó la hoja frontal', req.pac.id);
+  res.json({ ok: true });
+});
+
 app.put('/api/pacientes/:id', auth, rol('medico', 'recepcion', 'enfermeria'), pacienteOk, escritura, (req, res) => {
   const { d, error } = datosPaciente({ ...req.pac, ...req.body, consentimiento_privacidad: req.body?.consentimiento_privacidad ?? req.pac.consentimiento_privacidad }, false);
   if (error) return err(res, 400, error);
@@ -330,6 +342,7 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
   for (const x of recetas) x.items = items.all(x.id);
   res.json({
     ...base, clinico: true,
+    hoja_frontal: p.hoja_frontal ? JSON.parse(p.hoja_frontal) : null,
     historia: { heredofamiliares: p.hc_heredofamiliares, patologicos: p.hc_patologicos, no_patologicos: p.hc_no_patologicos, gineco: p.hc_gineco, padecimiento: p.hc_padecimiento },
     alergias: db.prepare(`SELECT a.*, u.nombre AS registro FROM alergias a JOIN usuarios u ON u.id = a.registro_id WHERE paciente_id = ? AND activa = 1 ORDER BY fecha`).all(p.id),
     diagnosticos: db.prepare(`SELECT d.*, u.nombre AS registro FROM diagnosticos d JOIN usuarios u ON u.id = d.registro_id WHERE paciente_id = ? ORDER BY activo DESC, fecha DESC`).all(p.id),

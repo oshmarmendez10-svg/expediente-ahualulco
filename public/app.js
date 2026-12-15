@@ -207,7 +207,7 @@ $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pi
 
 // ---------- expediente ----------
 function tabsRol() {
-  const t = [['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  const t = [['hf', 'Hoja frontal'], ['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
   if (me.rol === 'recepcion') return t.filter(([k]) => k === 'dat');
   if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
   return t;
@@ -381,6 +381,7 @@ const VISTAS = {
   rx: (p) => vistaRecetas(p),
   ind: (p) => vistaIndicaciones(p),
   op: (p) => vistaOpiniones(p),
+  hf: (p) => vistaHojaFrontal(p),
   rxViejo: (p) => `${edMed() ? `<form class="card" data-form="receta"><h3>Nueva receta</h3>
       ${p.alergias.length ? `<div class="alg">⚠ Revisa alergias: ${p.alergias.map((a) => esc(a.sustancia)).join(', ')}</div>` : ''}
       <div id="rxItems">${rxFila()}</div><button type="button" class="link" data-act="rxMas">+ Agregar medicamento</button>
@@ -553,6 +554,10 @@ $('#view').addEventListener('submit', async (e) => {
     if (tipo === 'atencion') {
       const r = await api(`/api/pacientes/${id}/atenciones`, { method: 'POST', body: { tipo: fd.get('tipo'), cama: fd.get('cama'), diagnostico: fd.get('diagnostico'), signos: leerSv(fd) } });
       toast(`Folio ${r.folio} asignado`); docForm = null; return recargar();
+    }
+    if (tipo === 'hojafrontal') {
+      await api(`/api/pacientes/${id}/hoja-frontal`, { method: 'PUT', body: leerHojaFrontal(fd) });
+      toast('Hoja frontal guardada'); return recargar();
     }
     if (tipo === 'opinion') {
       const texto = (fd.get('texto') || '').trim(); if (texto.length < 3) throw new Error('Escribe tu nota de seguimiento');
@@ -804,24 +809,32 @@ document.addEventListener('click', (e) => {
   const ht = e.target.closest('[data-hctipo]'); if (ht) { hcTipo = ht.dataset.hctipo; render(); $('[data-form=docsuelto][data-tipo=historia]')?.scrollIntoView({ block: 'start' }); }
 });
 const HF_DX = [['d', 'Diagnóstico comprobado'], ['c', 'Código CIE-10']], HF_PROC = [['d', 'Procedimiento'], ['c', 'Código']], HF_CONS = [['n', 'Médico consultante'], ['c', 'Clave / cédula']];
-function hojaFrontalForm(p) {
-  const dxs = (p.diagnosticos || []).filter((x) => x.activo !== 0).map((x) => ({ d: x.descripcion, c: x.cie10 }));
-  const cons = [...new Map((p.opiniones || []).filter((o) => o.autor_id !== me.id).map((o) => [o.autor_id, { n: o.autor, c: o.perfil?.cedula || '' }])).values()];
-  return `<fieldset class="hfront"><legend>Hoja frontal · va al inicio de la historia clínica impresa</legend>
-    <div class="fgrid"><label>Fecha de ingreso<input type="date" name="hf_ingreso" value="${localISO().slice(0, 10)}"></label><label>Fecha de egreso<input type="date" name="hf_egreso"></label>${campo('hf_causa', 'Causa', '')}</div>
-    <div class="fgrid">${campo('hf_resp', 'Médico responsable', me.nombre)}${campo('hf_clave', 'Clave / cédula', me.cedula || '')}
-      <label>Tipo de paciente<select name="hf_tipo">${opts(['', 'Hospitalizado', 'Ambulatorio', 'Urgencias', 'Quirúrgico'])}</select></label>
-      <label>Vía de ingreso<select name="hf_via">${opts(['', 'Urgencias', 'Consulta externa', 'Programado', 'Traslado / referencia'])}</select></label>
-      <label>Staff / invitado<select name="hf_staff">${opts(['', 'Staff', 'Invitado'])}</select></label><label>Local / foráneo<select name="hf_local">${opts(['', 'Local', 'Foráneo'])}</select></label>
-      <label>Médico legal<select name="hf_legal">${opts(['NO', 'SÍ'])}</select></label></div>
-    <h5>Médicos consultantes</h5>${tablaDin('hfc', HF_CONS, cons, 1, 4)}
-    <h5>Diagnósticos comprobados</h5>${tablaDin('hfd', HF_DX, dxs, 2, 8)}
-    <h5>Procedimientos</h5>${tablaDin('hfp', HF_PROC, [], 1, 8)}</fieldset>`;
+function hojaFrontalForm(p, leyenda = 'Hoja frontal · va al inicio de la historia clínica impresa') {
+  const h = hojaFrontalActual(p).hf;
+  const sel = (n, l, lista, v) => `<label>${l}<select name="${n}">${opts(v && !lista.includes(v) ? [...lista, v] : lista, v || '')}</select></label>`;
+  return `<fieldset class="hfront"><legend>${esc(leyenda)}</legend>
+    <div class="fgrid"><label>Fecha de ingreso<input type="date" name="hf_ingreso" value="${esc(h.ingreso || localISO().slice(0, 10))}"></label><label>Fecha de egreso<input type="date" name="hf_egreso" value="${esc(h.egreso || '')}"></label>${campo('hf_causa', 'Causa', h.causa || '')}</div>
+    <div class="fgrid">${campo('hf_resp', 'Médico responsable', h.resp || me.nombre)}${campo('hf_clave', 'Clave / cédula', h.clave || (h.resp && h.resp !== me.nombre ? '' : me.cedula || ''))}
+      ${sel('hf_tipo', 'Tipo de paciente', ['', 'Hospitalizado', 'Ambulatorio', 'Urgencias', 'Quirúrgico'], h.tipo)}
+      ${sel('hf_via', 'Vía de ingreso', ['', 'Urgencias', 'Consulta externa', 'Programado', 'Traslado / referencia'], h.via)}
+      ${sel('hf_staff', 'Staff / invitado', ['', 'Staff', 'Invitado'], h.staff)}${sel('hf_local', 'Local / foráneo', ['', 'Local', 'Foráneo'], h.local)}
+      ${sel('hf_legal', 'Médico legal', ['NO', 'SÍ'], h.legal || 'NO')}</div>
+    <h5>Médicos consultantes</h5>${tablaDin('hfc', HF_CONS, h.consultantes || [], 1, 4)}
+    <h5>Diagnósticos comprobados</h5>${tablaDin('hfd', HF_DX, h.dx || [], 2, 8)}
+    <h5>Procedimientos</h5>${tablaDin('hfp', HF_PROC, h.proc || [], 1, 8)}</fieldset>`;
+}
+function vistaHojaFrontal(p) {
+  const form = edClin() ? `<form class="card" data-form="hojafrontal"><h3>Llenar hoja frontal</h3><p class="mut">Se llena sola con el tratante, los médicos que han escrito en el expediente y los diagnósticos activos. Corrige o completa lo que haga falta y guarda. Cada cambio queda en la bitácora.</p>
+    ${hojaFrontalForm(p, 'Datos de la hoja frontal')}<div class="row"><button class="btn">Guardar hoja frontal</button></div></form>` : '';
+  return `${form}<div class="card"><h3>Hoja frontal</h3><div class="row"><button data-prev="frontal">Vista previa</button><button data-imp="frontal">Imprimir</button></div>
+    <div class="fmt hfpant">${hojaFrontal(p, hojaFrontalActual(p))}</div></div>`;
 }
 const leerHojaFrontal = (f) => { const g = (k) => (f.get(k) || '').trim(); return { ingreso: g('hf_ingreso'), egreso: g('hf_egreso'), causa: g('hf_causa'), resp: g('hf_resp'), clave: g('hf_clave'), tipo: g('hf_tipo'), via: g('hf_via'), staff: g('hf_staff'), local: g('hf_local'), legal: g('hf_legal'), consultantes: leerTabla(f, 'hfc', HF_CONS), dx: leerTabla(f, 'hfd', HF_DX), proc: leerTabla(f, 'hfp', HF_PROC) }; };
 // Hoja frontal del expediente con los datos actuales: toma la de la última historia clínica y la completa
 // con el tratante, los médicos que han escrito en el expediente, los diagnósticos activos y los procedimientos.
 function hojaFrontalActual(p) {
+  // Si ya se llenó en su pestaña, se respeta tal cual (incluso lo que se quitó a propósito).
+  if (p.hoja_frontal) return { hf: { ...p.hoja_frontal } };
   const base = ultimoDoc(p, 'historia')?.datos?.hf || {};
   const campos = (n) => { try { return n.campos ? JSON.parse(n.campos) : {}; } catch { return {}; } };
   const firmadas = (p.notas || []).filter((n) => n.estado === 'firmada');
@@ -1277,6 +1290,7 @@ function hojaRespuesta(p, s, a) {
 }
 function hojaDe(tipo, id, aid) {
   if (tipo === 'nota') { const n = ch.notas.find((x) => x.id === id); return n ? { html: hojaNota(ch, n) } : null; }
+  if (tipo === 'frontal') return { html: hojaFrontal(ch, hojaFrontalActual(ch)).replace('hoja pg hfr', 'hoja hfr') };
   if (tipo === 'opinion') { const i = ch.opiniones.findIndex((x) => x.id === id); return i < 0 ? null : { html: hojaOpinion(ch, ch.opiniones[i], i) }; }
   if (tipo === 'opiniones') return { html: ch.opiniones.map((o, i, l) => hojaOpinion(ch, o, i).replace('<section class="hoja', i < l.length - 1 ? '<section class="hoja pg' : '<section class="hoja')).join('') };
   const a = ch.atenciones.find((x) => x.id === aid), d = a?.documentos.find((x) => x.id === id); if (!d) return null;

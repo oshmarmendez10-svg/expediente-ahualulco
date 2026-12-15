@@ -247,6 +247,8 @@ CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);
   for (const c of ['profesion', 'universidad', 'reg_ssa', 'telefono', 'domicilio', 'correo', 'cedula_esp']) if (!cols.includes(c)) db.exec(`ALTER TABLE usuarios ADD COLUMN ${c} TEXT`);
   // Notas con los apartados de la NOM-004 (JSON por tipo de nota).
   if (!db.prepare('PRAGMA table_info(notas)').all().some((x) => x.name === 'campos')) db.exec('ALTER TABLE notas ADD COLUMN campos TEXT');
+  // Hoja frontal del expediente (se llena en su propia pestaña).
+  if (!db.prepare('PRAGMA table_info(pacientes)').all().some((x) => x.name === 'hoja_frontal')) db.exec('ALTER TABLE pacientes ADD COLUMN hoja_frontal TEXT');
 }
 
 // Número de registro del paciente: 00001, 00002… sin repetirse. Los expedientes con el formato anterior
