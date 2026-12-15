@@ -251,6 +251,15 @@ CREATE TABLE IF NOT EXISTS formatos (
 CREATE TRIGGER IF NOT EXISTS formato_fijo BEFORE UPDATE ON formatos BEGIN SELECT RAISE(ABORT, 'Un formato firmado no se puede modificar'); END;
 CREATE TRIGGER IF NOT EXISTS formato_sin_borrar BEFORE DELETE ON formatos BEGIN SELECT RAISE(ABORT, 'Los formatos firmados no se borran'); END;
 CREATE INDEX IF NOT EXISTS ix_fmt_pac ON formatos(paciente_id, tipo, id);
+-- Borradores (sin firmar) de documentos largos como la historia clínica: uno por usuario, paciente y tipo.
+CREATE TABLE IF NOT EXISTS borradores_doc (
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  tipo TEXT NOT NULL,
+  datos TEXT NOT NULL,
+  actualizado TEXT NOT NULL,
+  PRIMARY KEY (usuario_id, paciente_id, tipo)
+);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);

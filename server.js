@@ -254,7 +254,7 @@ function datosPaciente(b, parcial) {
   const d = {
     nombre: txt(b.nombre, 80), apellidos: txt(b.apellidos, 120), nacimiento: txt(b.nacimiento, 10), sexo: txt(b.sexo, 1),
     curp: txt(b.curp, 18)?.toUpperCase() ?? null, telefono: txt(b.telefono, 30), direccion: txt(b.direccion, 300),
-    contacto_emergencia: txt(b.contacto_emergencia, 200), sangre: txt(b.sangre, 4),
+    contacto_emergencia: txt(b.contacto_emergencia, 200), sangre: txt(b.sangre, 12),
     area: txt(b.area, 40) || 'Consulta externa', cama: txt(b.cama, 20), especialidad: txt(b.especialidad, 80),
     tratante_id: b.tratante_id ? Number(b.tratante_id) : null,
     consentimiento_privacidad: b.consentimiento_privacidad ? 1 : 0,
@@ -290,6 +290,21 @@ app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req,
   const p = crear();
   log(req, 'Creó expediente', p.id, 'Registro ' + p.expediente);
   res.json(p);
+});
+
+// Borrador de la historia clínica (sin firma): se guarda y se recupera; al firmar se descarta.
+app.put('/api/pacientes/:id/borradores/:tipo', auth, rol('medico'), pacienteOk, escritura, (req, res) => {
+  if (req.params.tipo !== 'historia') return err(res, 400, 'Tipo de borrador no válido');
+  const datos = JSON.stringify(req.body?.datos ?? {});
+  if (datos.length > 200000) return err(res, 400, 'El borrador es demasiado grande');
+  db.prepare(`INSERT INTO borradores_doc (usuario_id, paciente_id, tipo, datos, actualizado) VALUES (?,?,?,?,?)
+    ON CONFLICT(usuario_id, paciente_id, tipo) DO UPDATE SET datos = excluded.datos, actualizado = excluded.actualizado`).run(req.user.id, req.pac.id, 'historia', datos, ahora());
+  log(req, 'Guardó borrador de historia clínica', req.pac.id);
+  res.json({ ok: true });
+});
+app.delete('/api/pacientes/:id/borradores/:tipo', auth, rol('medico'), pacienteOk, (req, res) => {
+  db.prepare('DELETE FROM borradores_doc WHERE usuario_id = ? AND paciente_id = ? AND tipo = ?').run(req.user.id, req.pac.id, String(req.params.tipo));
+  res.json({ ok: true });
 });
 
 // ---------- hojas del expediente: admisión, consentimientos e intervención quirúrgica ----------
@@ -365,6 +380,7 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
   res.json({
     ...base, clinico: true,
     hoja_frontal: p.hoja_frontal ? JSON.parse(p.hoja_frontal) : null,
+    borradores: Object.fromEntries(db.prepare('SELECT tipo, datos, actualizado FROM borradores_doc WHERE usuario_id = ? AND paciente_id = ?').all(req.user.id, p.id).map((b) => [b.tipo, { datos: JSON.parse(b.datos), actualizado: b.actualizado }])),
     formatos,
     historia: { heredofamiliares: p.hc_heredofamiliares, patologicos: p.hc_patologicos, no_patologicos: p.hc_no_patologicos, gineco: p.hc_gineco, padecimiento: p.hc_padecimiento },
     alergias: db.prepare(`SELECT a.*, u.nombre AS registro FROM alergias a JOIN usuarios u ON u.id = a.registro_id WHERE paciente_id = ? AND activa = 1 ORDER BY fecha`).all(p.id),
@@ -433,7 +449,7 @@ app.post('/api/diagnosticos/:did/resolver', auth, rol('medico'), (req, res) => {
 });
 
 // ---------- notas médicas (NOM-004) ----------
-const TIPOS_NOTA = ['Historia clínica', 'Nota de urgencias', 'Nota de ingreso', 'Nota de evolución', 'Nota de interconsulta', 'Nota de referencia/traslado',
+const TIPOS_NOTA = ['Historia clínica', 'Nota de seguimiento', 'Nota de urgencias', 'Nota de ingreso', 'Nota de evolución', 'Nota de interconsulta', 'Nota de referencia/traslado',
   'Nota preoperatoria', 'Nota preanestésica', 'Nota postanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Nota de consulta externa'];
 const NOM004 = require('./public/nom004.js');
 // El sello incluye los apartados NOM-004 cuando existen (las notas anteriores conservan su sello original).
@@ -447,11 +463,14 @@ function camposNota(b) {
     const c = {};
     for (const [k, , t] of def.campos) {
       if (t === 'signos') { const s = b.campos.signos || {}; c.signos = Object.fromEntries(NOM004.SIGNOS.map(([x]) => [x, txt(s[x], 20) || ''])); }
-      else c[k] = txt(b.campos[k], 6000) || '';
+      else if (t === 'meds') {
+        const l = (Array.isArray(b.campos[k + '_meds']) ? b.campos[k + '_meds'] : []).slice(0, 15).map((x) => ({ m: txt(x?.m, 200) || '', d: txt(x?.d, 200) || '', du: txt(x?.du, 80) || '' })).filter((x) => x.m);
+        c[k + '_meds'] = l; c[k] = NOM004.medsTexto(l) || txt(b.campos[k], 6000) || '';
+      } else c[k] = txt(b.campos[k], 6000) || '';
     }
     const sv = c.signos ? NOM004.SIGNOS.filter(([x]) => c.signos[x]).map(([x, l]) => `${l} ${c.signos[x]}`).join(', ') : '';
     // Columnas generales (resúmenes, búsquedas): se derivan de los apartados.
-    n.subjetivo = c.interrogatorio || c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || c.estado_egreso || '';
+    n.subjetivo = c.seguimiento || c.interrogatorio || c.evolucion || c.motivo || c.resumen || c.valoracion || c.dx_preop || c.estado_egreso || '';
     n.objetivo = [c.exploracion, sv].filter(Boolean).join('\n');
     n.diagnostico = c.diagnostico || '';
     n.plan = c.tratamiento || c.plan || c.plan_qx || c.plan_anestesico || c.terapeutica || c.sugerencias || '';
@@ -490,7 +509,8 @@ app.get('/api/pacientes/:id/opiniones/verificar', auth, pacienteOk, (req, res) =
   res.json({ ok });
 });
 
-app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
+// Cualquier médico del hospital puede escribir y firmar notas en cualquier paciente (no solo el tratante).
+app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, async (req, res) => {
   const { n, error } = camposNota(req.body || {});
   if (error) return err(res, 400, error);
   const firmarYa = !!req.body?.firmar;
@@ -713,6 +733,15 @@ function guardarDocumento(req, p, tipo, datos) {
   const f = ahora();
   const id = Number(db.prepare('INSERT INTO documentos (atencion_id, tipo, medico_id, datos, fecha, sello) VALUES (?,?,?,?,?,?)')
     .run(a.id, tipo, req.user.id, json, f, sha([a.sello, tipo, req.user.id, json, f].join('|'))).lastInsertRowid);
+  // Los signos vitales de la historia clínica (reverso) pasan también al historial de signos vitales.
+  if (tipo === 'historia' && datos.signos && typeof datos.signos === 'object') {
+    const sv = datos.signos, n = (v, min, max) => { const x = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(x) && x >= min && x <= max ? x : null; };
+    const ta = /^\d{2,3}\/\d{2,3}$/.test(String(sv.ta || '').trim()) ? String(sv.ta).trim() : null;
+    const r = { ta, fc: n(sv.fc, 20, 250), fr: n(sv.fr, 4, 80), temp: n(sv.temp, 30, 45), sat: n(sv.sat, 40, 100), glucosa: n(sv.glucosa, 10, 1500), peso: n(sv.peso, 0.3, 400), talla: n(sv.talla, 20, 250) };
+    if (Object.values(r).some((v) => v != null))
+      db.prepare('INSERT INTO signos (paciente_id, registro_id, fecha, ta, fc, fr, temp, sat, glucosa, peso, talla, observaciones) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(p.id, req.user.id, f, r.ta, r.fc, r.fr, r.temp, r.sat, r.glucosa, r.peso, r.talla, 'Tomados en la historia clínica');
+  }
   if (tipo === 'historia') {
     // La pestaña de historia clínica se alimenta de la última historia firmada.
     const v = datos, lista = (pre, n) => Array.from({ length: n }, (_, i) => v[pre + i]).filter((x) => x && !/^no$/i.test(String(x).trim()));

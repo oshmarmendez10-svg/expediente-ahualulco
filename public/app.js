@@ -10,7 +10,7 @@ document.querySelectorAll('img[data-respaldo]').forEach((i) => {
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ESPECIALIDADES = ['Medicina General', 'Urgencias', 'Medicina Interna', 'Ginecología', 'Pediatría', 'Cirugía General', 'Cirugía Vascular', 'Traumatología y Ortopedia', 'Urología', 'Gastroenterología'];
 const AREAS = ['Urgencias', 'Hospitalización', 'Terapia intensiva', 'Quirófano', 'Consulta externa', 'Alta'];
-const TIPOS_NOTA = ['Nota de evolución', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
+const TIPOS_NOTA = ['Nota de evolución', 'Nota de seguimiento', 'Nota de ingreso', 'Nota de urgencias', 'Nota de consulta externa', 'Nota de interconsulta', 'Nota de referencia/traslado', 'Nota preoperatoria', 'Nota preanestésica', 'Nota postanestésica', 'Nota postoperatoria', 'Nota de egreso', 'Historia clínica'];
 const ROLES = { admin: 'Administrador', medico: 'Médico', enfermeria: 'Enfermería', recepcion: 'Recepción' };
 
 let vistaLista = 'mios';
@@ -207,7 +207,7 @@ $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pi
 
 // ---------- expediente ----------
 function tabsRol() {
-  const t = [['hf', 'Hoja frontal'], ['hx', 'Hojas del expediente'], ['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  const t = [['hx', 'Hojas del expediente'], ['res', 'Resumen'], ['hf', 'Hoja frontal'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
   if (me.rol === 'recepcion') return [t.find(([k]) => k === 'dat'), t.find(([k]) => k === 'hx')];
   if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
   return t;
@@ -232,17 +232,18 @@ function render() {
     : '<div class="alg none">Sin alergias registradas</div>';
   // Junto al nombre: el tratante agrega una nota médica; cualquier otro médico, una nota de opinión firmada.
   const bNota = edMed() ? '<button type="button" class="btn sm addnota" data-qa="not">+ Agregar nota</button>'
-    : esMed() ? '<button type="button" class="btn sm addnota" data-qa="op" title="El paciente es de otro médico: tu nota queda como nota de seguimiento firmada">+ Agregar nota</button>' : '';
+    : esMed() ? '<button type="button" class="btn sm addnota" data-qa="not" title="El paciente es de otro médico: puedes escribir y firmar cualquier tipo de nota">+ Agregar nota</button>' : '';
   $('#view').innerHTML = `<section class="ph"><div class="phn"><h2>${esc(p.nombre)} ${esc(p.apellidos)}</h2>${bNota}</div>
     <div class="meta"><span><b>${e.v} ${e.u}</b></span><span>Registro <b>${esc(p.expediente)}</b></span>${p.curp ? '' : '<span class="tag u" title="Complétala en Datos del paciente">CURP pendiente</span>'}<span>${p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro'}</span>
     <span>Sangre <b>${esc(p.sangre || '—')}</b></span><span>${esc(p.area)}${p.cama ? ' · cama <b>' + esc(p.cama) + '</b>' : ''}</span>
     <span>Tratante <b>${esc(p.tratante || 'sin asignar')}</b>${p.especialidad ? ' (' + esc(p.especialidad) + ')' : ''}</span></div>${alg}
-    ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes verlo e imprimir, pero no modificarlo. Sí puedes agregar <button type="button" class="lnk" data-qa="op">una nota de seguimiento</button> y firmarla. Para atenderlo, pide a recepción que te asigne como tratante.</div>` : ''}
+    ${esMed() && !p.puede_editar ? `<div class="ro">Solo consulta · paciente de ${esc(p.tratante || 'otro médico')}. Puedes consultar y escribir <button type="button" class="lnk" data-qa="not">cualquier tipo de nota médica</button> y firmarla; los demás apartados son solo de lectura. Para atenderlo por completo, pide a recepción que te asigne como tratante.</div>` : ''}
     ${edMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="btn" data-qa="not">✎ Nueva nota</button><button data-qa="rx">Recetas</button><button data-qa="ind">Indicaciones</button><button data-qa="hc">Historia clínica</button><button data-qa="sv">Signos vitales</button><button data-qa="cita">Agendar cita</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : esMed() ? `<div class="qa"><button data-qa="inicio">‹ Mi inicio</button><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>`
       : p.clinico ? `<div class="qa"><button class="completo" data-qa="completo">▤ Ver expediente completo</button></div>` : ''}</section>
     <nav class="tabs" role="tablist">${tabsRol().map(([k, l], i) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}"><span class="tn">${i + 1}</span>${l}</button>`).join('')}</nav>
-    <section class="pane" id="pane">${(VISTAS[tab] || VISTAS.dat)(p)}</section>`;
+    <section class="pane" id="pane">${fichaPantalla(p)}${(VISTAS[tab] || VISTAS.dat)(p)}</section>`;
+  if (tab === 'hc') setTimeout(recuperarBorradorHc, 0);
 }
 $('#view').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; docForm = null; solForm = null; render(); refrescar(); return; }
@@ -260,12 +261,30 @@ const edMed = () => esMed() && ch?.puede_editar !== false;
 const edClin = () => me.rol === 'enfermeria' || edMed();
 const ultimosSignos = (s) => s ? `<dl><dt>Fecha</dt><dd>${fecha(s.fecha)}</dd>${s.ta ? `<dt>TA</dt><dd>${esc(s.ta)} mmHg</dd>` : ''}${s.fc != null ? `<dt>FC</dt><dd>${s.fc} lpm</dd>` : ''}${s.fr != null ? `<dt>FR</dt><dd>${s.fr} rpm</dd>` : ''}${s.temp != null ? `<dt>Temp</dt><dd>${s.temp} °C</dd>` : ''}${s.sat != null ? `<dt>SatO₂</dt><dd>${s.sat} %</dd>` : ''}${s.glucosa != null ? `<dt>Glucosa</dt><dd>${s.glucosa} mg/dL</dd>` : ''}<dt>Registró</dt><dd>${esc(s.registro)}</dd></dl>` : '<p class="empty">Sin registros.</p>';
 
+// Notas que el usuario dejó abiertas (las demás se muestran contraídas en una barra con su resumen).
+const notasAbiertas = new Set();
+function resumenNota(n) {
+  let c = {}; try { c = n.campos ? JSON.parse(n.campos) : {}; } catch {}
+  const t = c.diagnostico || n.diagnostico || c.seguimiento || c.interrogatorio || c.motivo || n.subjetivo || '';
+  return String(t).replace(/\s+/g, ' ').slice(0, 140);
+}
+// Ficha de identificación que encabeza todas las pestañas del paciente.
+function fichaPantalla(p) {
+  const e = edad(p.nacimiento), sexo = p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro';
+  const alg = (p.alergias || []).filter((a) => a.activa !== 0).map((a) => a.sustancia || a.nombre || a.alergeno).filter(Boolean);
+  const c = (l, v, cls = '') => `<div class="${cls}"><span>${l}</span><b>${v || '—'}</b></div>`;
+  return `<div class="ficha" aria-label="Ficha de identificación"><h4>Ficha de identificación</h4><div class="fichag">
+    ${c('Nombre', esc(p.nombre + ' ' + p.apellidos), 'w2')}${c('Registro', esc(p.expediente))}${c('Edad', `${e.v} ${esc(e.u)}`)}${c('Sexo', sexo)}${c('Nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '')}
+    ${c('CURP', esc(p.curp || 'Pendiente'))}${c('Grupo sanguíneo', esc(p.sangre || ''))}${c('Área / cama', esc((p.area || '') + (p.cama ? ' · ' + p.cama : '')))}${c('Médico tratante', esc(p.tratante || 'Sin asignar'))}
+    ${p.clinico !== false ? c('Alergias', alg.length ? `<span class="alg">${esc(alg.join(', '))}</span>` : 'Ninguna registrada', 'w2') : ''}</div></div>`;
+}
 function notaHtml(n, acciones = true) {
-  const draft = n.estado === 'borrador';
-  return `<article class="note${draft ? ' draft' : ''}"><header><b>${esc(n.tipo)}</b><span class="mut">${fecha(n.firmada || n.creada)}</span>
-    <span>${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}${n.cedula ? ' · Céd. ' + esc(n.cedula) : ''}</span>
-    ${draft ? '<span class="borr">Borrador sin firmar</span>' : '<span class="firma">✓ Firmada</span>'}</header>
-    ${seccionesNota(n) ? seccionesNota(n).map(([, l, , v]) => `<p><span class="k">${esc(l)}</span>${esc(v)}</p>`).join('') : `
+  const draft = n.estado === 'borrador', mia = n.autor_id === me.id;
+  const abierta = !acciones || notasAbiertas.has('n' + n.id) || (draft && mia);
+  return `<details class="note nota-c${draft ? ' draft' : ''}" id="nota-${n.id}" data-nid="n${n.id}"${abierta ? ' open' : ''}><summary><span class="flecha" aria-hidden="true">▸</span><b>${esc(n.tipo)}</b><span class="mut">${fecha(n.firmada || n.creada)}</span>
+    <span>${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}</span>
+    ${draft ? '<span class="borr">Borrador sin firmar</span>' : '<span class="firma">✓ Firmada</span>'}<span class="res">${esc(resumenNota(n))}</span></summary>
+    ${seccionesNota(n) ? seccionesNota(n).map(([, l, , v]) => `<p><span class="k">${esc(l)}</span>${esc(v).replace(/\n/g, '<br>')}</p>`).join('') : `
     ${n.subjetivo ? `<p><span class="k">Subjetivo / padecimiento</span>${esc(n.subjetivo)}</p>` : ''}
     ${n.objetivo ? `<p><span class="k">Exploración física</span>${esc(n.objetivo)}</p>` : ''}
     ${n.diagnostico ? `<p><span class="k">Diagnóstico</span>${esc(n.diagnostico)}</p>` : ''}
@@ -274,10 +293,23 @@ function notaHtml(n, acciones = true) {
     ${(n.adendas || []).map((a) => `<div class="adenda"><span class="k">Adenda · ${fecha(a.fecha)} · ${esc(a.autor)}</span>${esc(a.texto)}</div>`).join('')}
     ${!draft ? firmaPantalla({ nombre: n.autor, profesion: n.profesion, universidad: n.universidad, cedula: n.cedula, cedula_esp: n.cedula_esp, especialidad: n.esp_autor || n.especialidad }, n.firmada, n.sello) : ''}
     ${!draft && acciones ? `<div class="row"><button data-prev="nota" data-id="${n.id}">Vista previa</button><button data-imp="nota" data-id="${n.id}">Imprimir</button></div>` : ''}
-    ${acciones && edMed() ? `<div class="row">${draft ? `<button data-act="editNota" data-id="${n.id}">Editar</button><button class="btn" data-act="firmarNota" data-id="${n.id}">Firmar</button><button class="danger" data-act="borrarNota" data-id="${n.id}">Descartar</button>`
+    ${acciones && esMed() && (draft ? mia : mia || edMed()) ? `<div class="row">${draft ? `<button data-act="editNota" data-id="${n.id}">Editar</button><button class="btn" data-act="firmarNota" data-id="${n.id}">Firmar</button><button class="danger" data-act="borrarNota" data-id="${n.id}">Descartar</button>`
       : `<button data-act="adenda" data-id="${n.id}">Agregar adenda</button><button data-act="verificar" data-id="${n.id}">Verificar integridad</button>`}</div>` : ''}
-    ${acciones && !draft && me.rol === 'enfermeria' ? `<div class="row"><button data-act="verificar" data-id="${n.id}">Verificar integridad</button></div>` : ''}</article>`;
+    ${acciones && !draft && (me.rol === 'enfermeria' || (esMed() && !mia && !edMed())) ? `<div class="row"><button data-act="verificar" data-id="${n.id}">Verificar integridad</button></div>` : ''}</details>`;
 }
+// Notas de seguimiento firmadas antes (tabla de opiniones) se muestran junto a las notas médicas.
+function opinionHtml(o, i) {
+  const abierta = notasAbiertas.has('o' + o.id);
+  return `<details class="note nota-c opinion" id="opi-${o.id}" data-nid="o${o.id}"${abierta ? ' open' : ''}><summary><span class="flecha" aria-hidden="true">▸</span><b>Nota de seguimiento</b><span class="mut">${fecha(o.fecha)}</span><span>${esc(o.autor)}${o.especialidad ? ' · ' + esc(o.especialidad) : ''}</span><span class="firma">✓ Firmada</span><span class="res">${esc(String(o.texto).replace(/\s+/g, ' ').slice(0, 140))}</span></summary>
+    <p>${esc(o.texto).replace(/\n/g, '<br>')}</p>${firmaPantalla(o.perfil || { nombre: o.autor }, o.fecha, o.sello)}
+    <div class="row"><button data-prev="opinion" data-id="${o.id}">Vista previa</button><button data-imp="opinion" data-id="${o.id}">Imprimir</button></div></details>`;
+}
+document.addEventListener('toggle', (e) => { const d = e.target; if (d.matches?.('details.nota-c')) { if (d.open) notasAbiertas.add(d.dataset.nid); else notasAbiertas.delete(d.dataset.nid); } }, true);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-notastodas]'); if (!b) return;
+  const abrir = b.dataset.notastodas === 'abrir';
+  document.querySelectorAll('details.nota-c').forEach((d) => { d.open = abrir; });
+});
 
 // ---------- notas médicas conforme a la NOM-004-SSA3-2012 ----------
 const TIPOS_NOTA_NUEVA = TIPOS_NOTA.filter((t) => NOM004.NOTAS[t]);
@@ -294,6 +326,7 @@ function formNota(p, n) {
   const campos = def.campos.map(([k, l, t, req, ayuda = '', ini = '']) => {
     const v = c[k] ?? ini;
     if (t === 'signos') return `<fieldset class="svnota"><legend>${esc(l)}${ob(req)}${hoy && !c.signos ? ' <span class="mut">· tomados de la toma de hoy</span>' : ''}</legend><div class="fgrid">${NOM004.SIGNOS.map(([x, lx]) => `<label>${esc(lx)}<input name="sv_${x}" value="${esc(sv[x] ?? '')}"></label>`).join('')}</div></fieldset>`;
+    if (t === 'meds') { const lm = Array.isArray(c[k + '_meds']) ? c[k + '_meds'] : (c[k] ? [{ m: c[k], d: '', du: '' }] : []); return `<div class="full medsnota"><span class="lbl">${esc(l)}${ob(req)}</span>${filasMeds(lm)}</div>`; }
     if (t === 'area') return `<label class="full"><span>${esc(l)}${ob(req)}</span><textarea name="c_${k}" placeholder="${esc(ayuda)}">${esc(v)}</textarea></label>`;
     if (t === 'fecha') return `<label><span>${esc(l)}${ob(req)}</span><input type="date" name="c_${k}" value="${esc(v)}"></label>`;
     return `<label class="full"><span>${esc(l)}${ob(req)}</span><input name="c_${k}" value="${esc(v)}" placeholder="${esc(ayuda)}"></label>`;
@@ -309,6 +342,7 @@ function leerNota(f) {
   const tipo = f.querySelector('[name=tipo]').value, def = NOM004.NOTAS[tipo], c = {};
   for (const [k, , t] of def.campos) {
     if (t === 'signos') c.signos = Object.fromEntries(NOM004.SIGNOS.map(([x]) => [x, (f.querySelector(`[name=sv_${x}]`)?.value || '').trim()]));
+    else if (t === 'meds') { const v = (n) => [...f.querySelectorAll(`[name=${n}]`)].map((i) => i.value.trim()); const m = v('med_m'), d = v('med_d'), du = v('med_du'); c[k + '_meds'] = m.map((x, i) => ({ m: x, d: d[i] || '', du: du[i] || '' })).filter((x) => x.m); c[k] = NOM004.medsTexto(c[k + '_meds']); }
     else c[k] = (f.querySelector(`[name=c_${k}]`)?.value || '').trim();
   }
   return { tipo, campos: c };
@@ -320,6 +354,7 @@ document.addEventListener('change', (e) => {
   f.outerHTML = formNota(ch, null);
   const nf = $('[data-form=nota]');
   for (const [k, v] of Object.entries(previo.campos)) {
+    if (k.endsWith('_meds')) continue;
     if (k === 'signos') { for (const [x, y] of Object.entries(v)) { const i = nf.querySelector(`[name=sv_${x}]`); if (i && y) i.value = y; } continue; }
     const i = nf.querySelector(`[name=c_${k}]`); if (i && v) i.value = v;
   }
@@ -480,8 +515,92 @@ function hojaFx(p, f) {
   return '';
 }
 
+// Resumen con menú lateral: historias clínicas, notas y notas de seguimiento ordenadas por fecha (más reciente primero).
+function resumenConMenu(p, cuerpo) {
+  const hc = (typeof docsDe === 'function' ? docsDe(p, 'historia') : []).map((d) => ({ f: d.fecha, t: 'Historia clínica' + (d.datos.hc_tipo === 'pediatrica' ? ' pediátrica' : d.datos.hc_tipo === 'ginecologica' ? ' ginecológica' : ''), a: d.datos.medico?.nombre || '', ir: `hc:${d.a.id}:${d.id}` }));
+  const notas = (p.notas || []).map((n) => ({ f: n.firmada || n.creada, t: n.tipo + (n.estado === 'borrador' ? ' (borrador)' : ''), a: n.autor, ir: `n:${n.id}` }));
+  const seg = (p.opiniones || []).map((o) => ({ f: o.fecha, t: 'Nota de seguimiento', a: o.autor, ir: `o:${o.id}` }));
+  const items = [...hc, ...notas, ...seg].sort((a, b) => String(b.f).localeCompare(String(a.f)));
+  return `<div class="resgrid"><aside class="card resmenu"><h3>Historial de atención <span class="tag">${items.length}</span></h3>
+    ${items.length ? `<ol>${items.map((x) => `<li><button type="button" data-irnota="${x.ir}"><small>${fecha(x.f)}</small><b>${esc(x.t)}</b><span>${esc(x.a)}</span></button></li>`).join('')}</ol>` : '<p class="empty">Todavía no hay historias ni notas.</p>'}</aside><div>${cuerpo}</div></div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-irnota]'); if (!b) return;
+  const [k, x, y] = b.dataset.irnota.split(':');
+  if (k === 'hc') { tab = 'hc'; render(); const h = hojaDe('doc', Number(y), Number(x)); if (h) vistaPrevia(h.html); return; }
+  notasAbiertas.add((k === 'n' ? 'n' : 'o') + x); tab = 'not'; render();
+  const el = document.getElementById((k === 'n' ? 'nota-' : 'opi-') + x); if (el) { el.open = true; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('resalta'); setTimeout(() => el.classList.remove('resalta'), 1600); }
+});
+
+// ---------- historia clínica: borrador y aviso de cambios sin guardar ----------
+let hcSucio = false, hcAplicado = null;
+const formHc = () => $('form[data-form=docsuelto][data-tipo=historia]');
+function capturarHc(f) {
+  return { hcTipo, campos: [...f.elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit' && el.type !== 'button').map((el) => [el.name, el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value]) };
+}
+function aplicarHc(f, b) {
+  const cuenta = {}; for (const [n] of b.campos) cuenta[n] = (cuenta[n] || 0) + 1;
+  const hay = (n) => f.querySelectorAll(`[name="${CSS.escape(n)}"]`).length;
+  // Renglones dinámicos (tablas, antecedentes agregados, medicamentos) antes de poner los valores.
+  for (const w of f.querySelectorAll('.tdin')) { const n = w.querySelector('tbody input')?.name; if (!n) continue; let g = 20; while (hay(n) < (cuenta[n] || 0) && g--) w.querySelector('[data-tdmas]').click(); }
+  for (const pre of ['h', 'pp']) { const btn = f.querySelector(`[data-antmas="${pre}"]`); let g = 20; while (btn && hay(pre + 'x_n') < (cuenta[pre + 'x_n'] || 0) && g--) btn.click(); }
+  { const btn = f.querySelector('[data-medmas]'); let g = 10; while (btn && !btn.hidden && hay('med_m') < (cuenta.med_m || 0) && g--) btn.click(); }
+  const idx = {};
+  for (const [n, v] of b.campos) {
+    const i = idx[n] = (idx[n] ?? -1) + 1, el = f.querySelectorAll(`[name="${CSS.escape(n)}"]`)[i]; if (!el) continue;
+    if (el.type === 'checkbox') el.checked = v === '1'; else el.value = v;
+    if (el.matches('[data-sino]')) { const d = el.nextElementSibling; if (d) d.hidden = el.value !== 'SÍ'; }
+  }
+}
+// Al pintar la historia clínica, se recupera el borrador guardado (una vez por paciente).
+function recuperarBorradorHc() {
+  const f = formHc(), b = ch?.borradores?.historia; if (!f || !b || hcAplicado === ch.id) return;
+  hcAplicado = ch.id;
+  if (b.datos.hcTipo && b.datos.hcTipo !== hcTipo) { hcTipo = b.datos.hcTipo; render(); }
+  aplicarHc(formHc(), b.datos); hcSucio = false; toast('Se cargó tu borrador de la historia clínica');
+}
+async function guardarBorradorHc() {
+  const f = formHc(); if (!f) return;
+  await api(`/api/pacientes/${cur}/borradores/historia`, { method: 'PUT', body: { datos: capturarHc(f) } });
+  hcSucio = false; ch.borradores = { ...(ch.borradores || {}), historia: { datos: capturarHc(f), actualizado: new Date().toISOString() } };
+  const e = f.querySelector('.hcestado'); if (e) e.textContent = 'Borrador guardado el ' + fecha(new Date().toISOString());
+  toast('Borrador guardado');
+}
+document.addEventListener('input', (e) => { if (e.target.closest('form[data-form=docsuelto][data-tipo=historia]')) hcSucio = true; });
+document.addEventListener('change', (e) => { if (e.target.closest('form[data-form=docsuelto][data-tipo=historia]')) hcSucio = true; });
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-hcborrador]')) { try { await guardarBorradorHc(); } catch (er) { toast(er.message, true); } return; }
+  if (e.target.closest('[data-hcdescartar]')) {
+    if (!(await confirmar('Descartar borrador', 'Se borra el borrador guardado de esta historia clínica. Lo que no hayas firmado se pierde.', 'Descartar'))) return;
+    await api(`/api/pacientes/${cur}/borradores/historia`, { method: 'DELETE' }); delete ch.borradores.historia; hcSucio = false; hcAplicado = ch.id; render(); toast('Borrador descartado');
+  }
+});
+// Aviso al salir de la historia clínica con cambios sin guardar (pestañas, pacientes, menú y cierre de la página).
+const NAV_SALIDA = '[data-tab],[data-qa],#pl button,[data-ini],#bSalir,#bCuenta,#bInicio,#bPortada,.tfull tr[data-pid],[data-irnota],[data-fxabrir],[data-vista],#bNuevo,.brand,#logoInicio';
+document.addEventListener('click', async (e) => {
+  if (!hcSucio || !formHc() || e.__hcOk) return;
+  const el = e.target.closest(NAV_SALIDA); if (!el || el.closest('form[data-form=docsuelto]') || el.closest('dialog')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const r = await elegirSalidaHc();
+  if (r === 'cancelar') return;
+  if (r === 'guardar') { try { await guardarBorradorHc(); } catch (er) { toast(er.message, true); return; } }
+  hcSucio = false;
+  const ev = new MouseEvent('click', { bubbles: true, cancelable: true }); ev.__hcOk = true; el.dispatchEvent(ev);
+}, true);
+window.addEventListener('beforeunload', (e) => { if (hcSucio && formHc()) { e.preventDefault(); e.returnValue = ''; } });
+function elegirSalidaHc() {
+  return new Promise((res) => {
+    let r = 'cancelar';
+    openDlg(`<h3>Historia clínica sin guardar</h3><p>Tienes cambios en la historia clínica que no has guardado ni firmado. ¿Qué quieres hacer?</p>
+      <div class="row"><button type="button" class="btn" data-salida="guardar">Guardar borrador y salir</button><button type="button" class="danger" data-salida="salir">Salir sin guardar</button></div>`, async () => {}, { ok: 'Seguir editando' });
+    dlg.querySelectorAll('[data-salida]').forEach((b) => b.addEventListener('click', () => { r = b.dataset.salida; dlg.close(); }));
+    dlg.addEventListener('close', () => setTimeout(() => res(r), 0), { once: true });
+  });
+}
+
 const VISTAS = {
-  res: (p) => {
+  res: (p) => resumenConMenu(p, VISTAS.resBase(p)),
+  resBase: (p) => {
     const ult = p.notas.find((n) => n.estado === 'firmada');
     return `<div class="grid2">
       <div class="card"><h3>Alergias ${edClin() ? '<button class="link" data-act="addAlergia">+ Agregar</button>' : ''}</h3>
@@ -502,8 +621,10 @@ const VISTAS = {
   },
   not: (p) => {
     const n = editNota ? p.notas.find((x) => x.id === editNota) : null;
-    const form = edMed() ? formNota(p, n)       : '<p class="mut">Enfermería puede leer las notas médicas. Registra signos vitales y estudios en sus pestañas.</p>';
-    return form + `<div>${p.notas.map((x) => notaHtml(x)).join('') || '<p class="empty">Sin notas todavía.</p>'}</div>`;
+    const form = esMed() ? formNota(p, n) : '<p class="mut">Enfermería puede leer las notas médicas. Registra signos vitales y estudios en sus pestañas.</p>';
+    const items = [...p.notas.map((x) => [x.firmada || x.creada, notaHtml(x)]), ...(p.opiniones || []).map((o, i) => [o.fecha, opinionHtml(o, i)])].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+    return form + `<div class="card notaslista"><h3>Notas del paciente <span class="tag">${items.length}</span>${items.length ? '<span class="acc"><button type="button" class="link" data-notastodas="abrir">Expandir todas</button><button type="button" class="link" data-notastodas="cerrar">Contraer todas</button></span>' : ''}</h3>
+      ${items.map((x) => x[1]).join('') || '<p class="empty">Sin notas todavía.</p>'}</div>`;
   },
   sv: (p) => `${edClin() ? `<form class="card" data-form="signos"><h3>Registrar toma</h3><div class="fgrid">
       <label>TA (mmHg)<input name="ta" placeholder="120/80" pattern="\\d{2,3}/\\d{2,3}"></label><label>FC (lpm)<input name="fc" inputmode="numeric"></label>
@@ -548,7 +669,7 @@ const rxFila = () => `<div class="rxitem"><label>Medicamento<input name="medicam
 function camposPaciente(p = {}) {
   return `<div class="fgrid"><label>Nombre(s)<input name="nombre" required value="${esc(p.nombre || '')}"></label><label>Apellidos<input name="apellidos" required value="${esc(p.apellidos || '')}"></label>
     <label>Fecha de nacimiento<input type="date" name="nacimiento" required value="${esc(p.nacimiento || '')}"></label><label>Sexo<select name="sexo" required>${opts([['', '—'], ['F', 'Femenino'], ['M', 'Masculino'], ['X', 'Otro']], p.sexo)}</select></label>
-    <label>CURP<input name="curp" class="mayus" ${p.id && !p.curp ? 'disabled' : 'required'} minlength="18" maxlength="18" pattern="[A-Za-z]{4}[0-9]{6}[HMXhmx][A-Za-zÑñ]{5}[A-Za-z0-9][0-9]" title="18 caracteres, ej. PEGL850101HSPRRS09" autocomplete="off" value="${esc(p.curp || '')}"><span class="chk sincurp"><input type="checkbox" name="sin_curp" data-sincurp ${p.id && !p.curp ? 'checked' : ''}> Sin CURP por ahora (urgencia o sin documentos)</span></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'], p.sangre)}</select></label>
+    <label>CURP<input name="curp" class="mayus" ${p.id && !p.curp ? 'disabled' : 'required'} minlength="18" maxlength="18" pattern="[A-Za-z]{4}[0-9]{6}[HMXhmx][A-Za-zÑñ]{5}[A-Za-z0-9][0-9]" title="18 caracteres, ej. PEGL850101HSPRRS09" autocomplete="off" value="${esc(p.curp || '')}"><span class="chk sincurp"><input type="checkbox" name="sin_curp" data-sincurp ${p.id && !p.curp ? 'checked' : ''}> Sin CURP por ahora (urgencia o sin documentos)</span></label><label>Grupo sanguíneo<select name="sangre">${opts(['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'Desconocido'], p.sangre)}</select></label>
     <label>Teléfono<input name="telefono" value="${esc(p.telefono || '')}"></label><label>Contacto de emergencia<input name="contacto_emergencia" value="${esc(p.contacto_emergencia || '')}"></label>
     <label>Área<select name="area">${opts(AREAS, p.area || 'Consulta externa')}</select></label><label>Cama<input name="cama" value="${esc(p.cama || '')}"></label>
     <label>Especialidad<input name="especialidad" list="listaEsp" maxlength="80" autocomplete="off" placeholder="Elige de la lista o escribe otra" value="${esc(p.especialidad || '')}"><datalist id="listaEsp">${ESPECIALIDADES.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
@@ -726,6 +847,7 @@ $('#view').addEventListener('submit', async (e) => {
       const pw = await pedirPassword('Firmar ' + FORMATOS[t].toLowerCase()); if (!pw) return;
       const r = para ? await api(`/api/pacientes/${id}/solicitudes`, { method: 'POST', body: { tipo: t, datos, para_id: para, mensaje: fd.get('mensaje'), password: pw.password } })
         : await api(`/api/pacientes/${id}/documentos`, { method: 'POST', body: { tipo: t, datos, password: pw.password } });
+      if (t === 'historia') { hcSucio = false; hcAplicado = null; await api(`/api/pacientes/${id}/borradores/historia`, { method: 'DELETE' }).catch(() => {}); }
       toast(para ? 'Solicitud firmada y enviada' : 'Formato firmado'); solForm = null; await recargar();
       const h = hojaDe('doc', r.id, r.atencion_id); if (h) vistaPrevia(h.html, { dos: h.dos }); return;
     }
@@ -748,7 +870,7 @@ $('#view').addEventListener('submit', async (e) => {
       if (firmar) {
         const falta = NOM004.faltantes(datos.tipo, datos.campos);
         if (falta.length) throw new Error('Para firmar (NOM-004) falta: ' + falta.join('; '));
-        const ab = NOM004.abreviaturas(Object.entries(datos.campos).filter(([k]) => k !== 'signos').map(([, v]) => v).join(' '));
+        const ab = NOM004.abreviaturas(Object.entries(datos.campos).filter(([k, v]) => k !== 'signos' && typeof v === 'string').map(([, v]) => v).join(' '));
         if (ab.length && !(await confirmar('Posibles abreviaturas', `La NOM-004 (5.11) pide escribir las notas sin abreviaturas. Se encontró: ${ab.join(', ')}. Corrígelas o firma de todas formas.`, 'Firmar de todas formas'))) return;
       }
       if (editNota) {
@@ -854,8 +976,8 @@ const medsTexto = (meds) => meds.map((m) => m.m + (m.d ? ' — ' + m.d : '') + (
 const alergiasTxt = (p) => (p.alergias.length ? p.alergias.map((a) => a.sustancia).join(', ') : 'Ninguna');
 const campo = (n, l, v = '', cls = '') => `<label class="${cls}">${l}<input name="${n}" value="${esc(v)}"></label>`;
 const area = (n, l, v = '', extra = '', ph = '') => `<label>${l}${extra}<textarea name="${n}"${ph ? ` placeholder="${esc(ph)}"` : ''}>${esc(v)}</textarea></label>`;
-const svCampos = (s = {}) => `<div class="fgrid">${campo('ta', 'TA (mmHg)', s.ta)}${campo('fc', 'FC (lpm)', s.fc)}${campo('fr', 'FR (rpm)', s.fr)}${campo('temp', 'T° (°C)', s.temp)}${campo('sat', 'SAT O₂ (%)', s.sat)}${campo('peso', 'Peso (kg)', s.peso)}${campo('talla', 'Talla', s.talla)}</div>`;
-const leerSv = (f) => ({ ta: f.get('ta'), fc: f.get('fc'), fr: f.get('fr'), temp: f.get('temp'), sat: f.get('sat'), peso: f.get('peso'), talla: f.get('talla') });
+const svCampos = (s = {}) => `<div class="fgrid">${campo('ta', 'TA (mmHg)', s.ta)}${campo('fc', 'FC (lpm)', s.fc)}${campo('fr', 'FR (rpm)', s.fr)}${campo('temp', 'T° (°C)', s.temp)}${campo('sat', 'SAT O₂ (%)', s.sat)}${campo('peso', 'Peso (kg)', s.peso)}${campo('talla', 'Talla', s.talla)}${campo('glucosa', 'Glucosa (mg/dL)', s.glucosa)}</div>`;
+const leerSv = (f) => ({ ta: f.get('ta'), fc: f.get('fc'), fr: f.get('fr'), temp: f.get('temp'), sat: f.get('sat'), peso: f.get('peso'), talla: f.get('talla'), glucosa: f.get('glucosa') || '' });
 const MAX_MEDS = 5;
 const filaMed = (m = { m: '', d: '', du: '' }) => `<div class="rxitem"><label>Medicamento y presentación<input name="med_m" value="${esc(m.m)}" placeholder="Metformina tabletas 850 mg"></label><label>Dosis, vía y frecuencia<input name="med_d" value="${esc(m.d)}" placeholder="1 tableta vía oral cada 24 horas"></label><label>Duración<input name="med_du" value="${esc(m.du || '')}" placeholder="30 días / sin suspender"></label><button type="button" class="rxquitar" data-medquitar title="Quitar medicamento" aria-label="Quitar medicamento">✕</button></div>`;
 // Empieza con un solo renglón (o los que ya traiga) y se agregan más con el botón.
@@ -1012,10 +1134,8 @@ function hojaFrontal(p, d, m) {
   const cons = [...(h.consultantes || [])]; while (cons.length < 4) cons.push({});
   const der = [['Tipo de paciente', h.tipo], ['Vía de ingreso', h.via], ['Staff / invitado', h.staff], ['Local / foráneo', h.local], ['Médico legal', h.legal]];
   return `<section class="hoja pg hfr"><div class="fh"><img src="/img/logo.png" alt=""><div class="dr"><b>Hoja frontal</b></div><div class="hs">HOSPITAL DE<small>ESPECIALIDADES MÉDICAS</small>AHUALULCO</div></div>
-    <table class="hft"><tr><th>Registro</th><th colspan="2">Nombre</th><th colspan="2">Fecha de nacimiento</th></tr>
-      <tr><td class="c">${esc(p.expediente)}</td><td colspan="2">${up(p.nombre + ' ' + p.apellidos)}</td><td colspan="2" class="c">${dmy(p.nacimiento)}</td></tr>
-      <tr><th>Fecha de ingreso</th><th>Fecha de egreso</th><th>Causa</th><th>Sexo</th><th>Edad</th></tr>
-      <tr><td class="c">${dmy(h.ingreso)}</td><td class="c">${dmy(h.egreso)}</td><td>${up(h.causa)}</td><td class="c">${p.sexo === 'F' ? 'FEMENINO' : p.sexo === 'M' ? 'MASCULINO' : 'OTRO'}</td><td class="c">${e.v} ${up(e.u)}</td></tr></table>
+    ${fichaImpresa(p)}
+    <div class="gr g3n">${celda('Fecha de ingreso', dmy(h.ingreso), 'c')}${celda('Fecha de egreso', dmy(h.egreso), 'c')}${celda('Causa', up(h.causa))}</div>
     <table class="hft"><tr><th></th><th>Clave</th><th>Nombre</th><th colspan="2"></th></tr>
       <tr><td class="k">Médico responsable</td><td class="c">${up(h.clave)}</td><td>${up(h.resp)}</td><td class="k">${der[0][0]}</td><td>${up(der[0][1])}</td></tr>
       ${cons.slice(0, 4).map((c, i) => `<tr><td class="k">Médico consultante</td><td class="c">${up(c.c)}</td><td>${up(c.n)}</td><td class="k">${der[i + 1][0]}</td><td>${up(der[i + 1][1])}</td></tr>`).join('')}</table>
@@ -1044,16 +1164,16 @@ const HC_SECC = {
   ginecologica: [
     { t: 'Motivo de su visita', motivoGin: true },
     { t: 'Antecedentes heredofamiliares', siNo: ['h', HEREDO] },
-    { t: 'Antecedentes personales', c: [['tabaquismo', 'Tabaquismo', 'c'], ['alcoholismo', 'Alcoholismo', 'c'], ['padecimientos', 'Padecimientos', 'c'], ['ets', 'Infecciones pélvicas y genitales (ETS)', 'c'], ['trauma_cir', 'Traumatismos y cirugías', 'c'],
+    { t: 'Antecedentes personales no patológicos', c: [['tabaquismo', 'Tabaquismo', 'c'], ['alcoholismo', 'Alcoholismo', 'c'], ['padecimientos', 'Padecimientos', 'c'],
       ['hirsutismo', 'Hirsutismo', 'c'], ['galactorrea', 'Galactorrea', 'c'], ['perdida_peso', 'Pérdida de peso', 'c'], ['aumento_peso', 'Aumento de peso', 'c'], ['ejercicio', 'Ejercicio', 'c'], ['dieta', 'Dieta', 'c'], ['riesgo_trabajo', 'Riesgo de trabajo', 'c'],
-      ['drogas_med', 'Drogas y medicamentos', 'c'], ['alergias', 'Alergias', 'c'], ['inmunizaciones', 'Inmunizaciones', 'c'], ['transfusiones', 'Transfusiones', 'c']] },
-    { t: 'Antecedentes gineco-obstétricos', c: [['menarca', 'Menarca', 'c'], ['ritmo', 'Ritmo', 'c'], ['fum', 'Fecha de última menstruación', 'f'], ['dismenorrea', 'Dismenorrea', ['NO', 'Leve', 'Moderada', 'Severa']], ['inducida', 'Inducida', 'c'],
-      ['ivsa', 'Inicio de vida sexual', 'c'], ['vsa', 'Vida sexual activa', ['', 'SÍ', 'NO']], ['frec_coital', 'Frecuencia coital', 'c'], ['dispareunia', 'Dispareunia', 'c'],
+      ['drogas_med', 'Drogas y medicamentos', 'c'], ['alergias', 'Alergias', 'c'], ['inmunizaciones', 'Inmunizaciones', 'c'], ['transfusiones', 'Transfusiones', 'c'], ['np_otros', 'Otros antecedentes no patológicos', 'a']] },
+    { t: 'Antecedentes gineco-obstétricos', c: [['menarca', 'Menarca', 'c'], ['ritmo', 'Ciclo', 'c'], ['fum', 'Fecha de última menstruación', 'f'], ['dismenorrea', 'Dismenorrea', ['NO', 'Leve', 'Moderada', 'Severa']], ['inducida', 'Inducida', 'c'],
+      ['ivsa', 'Inicio de vida sexual', 'c'], ['frec_coital', 'Frecuencia coital', 'c'],
       ['gesta', 'Gesta', 'c'], ['para', 'Para', 'c'], ['cesareas', 'Cesáreas', 'c'], ['abortos', 'Abortos', 'c'], ['ectopicos', 'Ectópicos', 'c'], ['menopausia', 'Menopausia', 'c'], ['citologia', 'Citología', 'c']] },
-    { t: 'Evolución de los embarazos', tabla: ['emb', [['fecha', 'Fecha'], ['concebir', 'Tiempo para concebir'], ['infert', 'Tratamiento de infertilidad (tipo)'], ['eg', 'Edad gestacional'], ['via', 'Parto, cesárea, aborto o fórceps'], ['indic', 'Indicación del procedimiento'], ['compl', 'Complicaciones'], ['lact', 'Lactancia'], ['sexo_peso', 'Sexo y peso'], ['vivo', 'Vivo actualmente']], 1, 10] },
+    { t: 'Evolución de los embarazos', tabla: ['emb', [['fecha', 'Fecha'], ['concebir', 'Tiempo aproximado de parto'], ['eg', 'Edad gestacional'], ['compl', 'Complicaciones'], ['sexo', 'Sexo'], ['peso', 'Peso'], ['fum', 'FUM'], ['fcf', 'FCF'], ['vivo', 'Vivo actualmente']], 1, 10] },
     { t: 'Anticoncepción', tabla: ['anti', [['metodo', 'Método'], ['duracion', 'Duración de uso'], ['razon', 'Razón de interrupción']], 1, 6] },
     { t: 'Estudios anteriores y tratamientos previos', c: [['estudios_ant', 'Estudios anteriores', 'a'], ['trat_previos', 'Tratamientos previos', 'a']] },
-    { t: 'Exploración física', sv: true, c: [['ex_cabeza', 'Cabeza', 'c'], ['ex_hirsutismo', 'Hirsutismo', 'c'], ['ex_cuello', 'Cuello', 'c'], ['ex_tiroides', 'Tiroides', 'c'], ['ex_acantosis', 'Acantosis nigricans', 'c'], ['ex_cardio', 'Cardiopulmonar', 'c'], ['ex_mamas', 'Mamas', 'c'], ['ex_tanner', 'Tanner', 'c'], ['ex_extrem', 'Extremidades', 'c'], ['ex_otros', 'Otros', 'c']] },
+    { t: 'Exploración física', sv: true, c: [['ex_libre', 'Exploración física (texto libre)', 'a'], ['ex_cabeza', 'Cabeza', 'c'], ['ex_cardio', 'Cardiopulmonar', 'c'], ['ex_mamas', 'Mamas', 'c'], ['ex_tanner', 'Tanner', 'c'], ['ex_extrem', 'Extremidades', 'c'], ['ex_otros', 'Otros', 'c']] },
     { t: 'Genitales', c: [['gen_clitoris', 'Clítoris', 'c'], ['gen_vello', 'Vello (Tanner y tipo)', 'c'], ['gen_vulva', 'Vulva', 'c'], ['gen_vagina', 'Vagina', 'c'], ['gen_cervix', 'Cérvix', 'c'], ['gen_utero', 'Útero', 'c'], ['gen_anexos', 'Anexos', 'c'], ['gen_lus', 'Ligamentos uterosacros', 'c']] },
     { t: 'Ultrasonido', c: [['ultrasonido', 'Ultrasonido', 'a']] },
     { t: 'Plan terapéutico', c: [['plan', 'Plan terapéutico', 'a']] },
@@ -1151,7 +1271,7 @@ function formularioDoc(p, aSuelta, tSuelto, extra = '') {
   }
   return `<form class="card fdoc" data-form="${aSuelta ? 'docsuelto' : 'doc'}" data-tipo="${t}"><h3>${esc(FORMATOS[t])} ${aSuelta ? '' : `<span class="tag">Folio ${a.folio}</span>`}</h3>
     <p class="mut">${esc(p.nombre)} ${esc(p.apellidos)} · ${edad(p.nacimiento).v} ${edad(p.nacimiento).u}. Al firmar, el formato queda guardado sin cambios y se abre para imprimir.</p>
-    ${aviso}${t === 'historia' ? `<input type="hidden" name="hc_tipo" value="${hcTipo}">` : ''}${cuerpo}${extra}<div class="row"><button class="btn">Firmar y ver vista previa</button>${aSuelta ? '' : '<button type="button" data-fmt="cancel">Cancelar</button>'}</div></form>`;
+    ${aviso}${t === 'historia' ? `<input type="hidden" name="hc_tipo" value="${hcTipo}">` : ''}${cuerpo}${extra}<div class="row"><button class="btn">Firmar y ver vista previa</button>${t === 'historia' ? `<button type="button" data-hcborrador>Guardar borrador</button>${p.borradores?.historia ? '<button type="button" class="danger" data-hcdescartar>Descartar borrador</button>' : ''}<span class="mut hcestado">${p.borradores?.historia ? 'Borrador guardado el ' + fecha(p.borradores.historia.actualizado) : ''}</span>` : ''}${aSuelta ? '' : '<button type="button" data-fmt="cancel">Cancelar</button>'}</div></form>`;
 }
 
 function datosDoc(t, f) {
@@ -1198,13 +1318,19 @@ function encabezado(m) {
 }
 const pie = (m) => `<div class="pie">${[m.domicilio, m.telefono && 'Tel. ' + m.telefono, m.correo].filter(Boolean).map(esc).join(' · ') || esc(hospital)}</div>`;
 const firma = (m) => `<div class="firma"><div class="raya"></div><b>${up(m.nombre)}</b><small>${esc(m.profesion || 'Médico')}${m.universidad ? ' · ' + esc(m.universidad) : ''}</small><small>${m.cedula ? 'Céd. Prof. ' + esc(m.cedula) : 'Cédula profesional: todavía no registrada'}${m.cedula_esp ? ' · Céd. Esp. ' + esc(m.cedula_esp) : ''}</small></div>`;
+// Ficha de identificación impresa (encabezado de la hoja frontal).
+function fichaImpresa(p) {
+  const e = edad(p.nacimiento), sexo = p.sexo === 'F' ? 'FEMENINO' : p.sexo === 'M' ? 'MASCULINO' : 'OTRO';
+  return `<div class="st">Ficha de identificación</div><div class="gr gfi">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Registro', `<b>${esc(p.expediente)}</b>`, 'c')}${celda('F. nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '', 'c')}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}</div>
+    <div class="gr gfi2">${celda('CURP', up(p.curp || 'Pendiente'))}${celda('Grupo sanguíneo', up(p.sangre || '—'), 'c')}${celda('Área / cama', up((p.area || '') + (p.cama ? ' · ' + p.cama : '')), 'c')}${celda('Domicilio', up(p.direccion || ''))}</div>`;
+}
 function filaPaciente(p, a, d, lab) {
   const e = edad(p.nacimiento), fh = fmtFecha(d.fecha || a.fecha), sexo = p.sexo === 'F' ? 'FEMENINO' : p.sexo === 'M' ? 'MASCULINO' : 'OTRO';
   return lab ? `<div class="gr gl">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}${celda('F. nacimiento', p.nacimiento ? p.nacimiento.split('-').reverse().join('/') : '', 'c')}${celda('Fecha', fh.f, 'c')}</div>`
     : `<div class="gr gp">${celda('Paciente', `<b>${up(p.nombre + ' ' + p.apellidos)}</b>`)}${celda('Edad', `${e.v} ${up(e.u)}`, 'c')}${celda('Sexo', sexo, 'c')}${celda(a.etq || 'Folio', `<b>${a.folio}</b>`, 'c')}${celda('Fecha', fh.f, 'c')}${celda('Hora', fh.h, 'c')}</div>`;
 }
 const diag = (d) => `<div class="gr">${celda('Diagnóstico', `<b>${up(d.diagnostico)}</b>`)}</div>`;
-const svFila = (s = {}) => `<div class="gr g7">${celda('TA (mmHg)', esc(s.ta), 'c')}${celda('FC (lpm)', esc(s.fc), 'c')}${celda('FR (rpm)', esc(s.fr), 'c')}${celda('T° (°C)', esc(s.temp), 'c')}${celda('SAT O2 (%)', esc(s.sat), 'c')}${celda('Peso (kg)', esc(s.peso), 'c')}${celda('Talla', esc(s.talla), 'c')}</div>`;
+const svFila = (s = {}) => `<div class="gr g7">${celda('TA (mmHg)', esc(s.ta), 'c')}${celda('FC (lpm)', esc(s.fc), 'c')}${celda('FR (rpm)', esc(s.fr), 'c')}${celda('T° (°C)', esc(s.temp), 'c')}${celda('SAT O2 (%)', esc(s.sat), 'c')}${celda('Peso (kg)', esc(s.peso), 'c')}${celda('Talla', esc(s.talla), 'c')}${s.glucosa !== undefined ? celda('Glucosa (mg/dL)', esc(s.glucosa), 'c') : ''}</div>`;
 const renglones = (arr, min) => { const r = [...arr]; while (r.length < min) r.push(''); return r.map((x) => `<div class="ln">${x || '&nbsp;'}</div>`).join(''); };
 const caja = (l, v, alto = '') => `<div class="cj ${alto}"><label>${l}</label><div class="v">${esc(v || '').replace(/\n/g, '<br>') || '&nbsp;'}</div></div>`;
 const banda = (t) => `<div class="band">${t}</div>`;
@@ -1433,7 +1559,7 @@ function hojaNota(p, n) {
   if (sec) {
     let c = {}; try { c = JSON.parse(n.campos); } catch {}
     // Datos cortos (fechas, motivo, pronóstico…) en renglones de celdas; los textos largos en recuadros.
-    const cortos = sec.filter(([, , t]) => t === 'campo' || t === 'fecha'), largos = sec.filter(([, , t]) => t === 'area');
+    const cortos = sec.filter(([, , t]) => t === 'campo' || t === 'fecha'), largos = sec.filter(([, , t]) => t === 'area' || t === 'meds');
     let cuerpoNom = '';
     for (let i = 0; i < cortos.length; i += 3) cuerpoNom += `<div class="gr g3n">${cortos.slice(i, i + 3).map(([, l, , v]) => celda(esc(l), up(v))).join('')}</div>`;
     cuerpoNom += largos.map(([k, l, , v]) => caja(l, v, k === 'diagnostico' ? 'az' : '')).join('');

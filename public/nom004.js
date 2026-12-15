@@ -6,7 +6,8 @@
   const RESULTADOS = ['resultados', 'Resultados relevantes de los estudios de laboratorio, gabinete u otros solicitados previamente', 'area', 0, 'Si no hay estudios, escribe «Sin estudios pendientes»'];
   const DX = ['diagnostico', 'Diagnósticos o problemas clínicos', 'area', 1, 'Escrito completo, sin abreviaturas. Puedes anotar la clave CIE-10.'];
   const PRONOSTICO = ['pronostico', 'Pronóstico', 'campo', 1, 'Ej. Bueno para la vida, reservado para la función'];
-  const TRATAMIENTO = ['tratamiento', 'Tratamiento e indicaciones médicas', 'area', 1, 'Medicamentos con dosis, vía de administración y periodicidad. Ej. Metformina 850 miligramos, vía oral, cada 12 horas'];
+  // Tratamiento: medicamentos agregables (medicamento, dosis/vía/periodicidad, duración), NOM-004 6.2.6.
+  const TRATAMIENTO = ['tratamiento', 'Tratamiento e indicaciones médicas', 'meds', 1];
   const RESUMEN = ['resumen', 'Resumen del interrogatorio, exploración física y, en su caso, estado mental', 'area', 1];
   const EVOLUCION = { ref: 'NOM-004 · 6.2 nota de evolución', campos: [
     ['interrogatorio', 'Interrogatorio: evolución y actualización del cuadro clínico', 'area', 1, 'Síntomas, evolución desde la última valoración y, si aplica, consumo y dependencia de tabaco, alcohol u otras sustancias psicoactivas'],
@@ -14,6 +15,8 @@
     ['exploracion', 'Exploración física', 'area', 1, 'Habitus exterior, cabeza y cuello, tórax, abdomen, extremidades, neurológico'], RESULTADOS, DX, PRONOSTICO, TRATAMIENTO] };
 
   const NOTAS = {
+    'Nota de seguimiento': { ref: 'Nota de seguimiento · cualquier médico del hospital (NOM-004 5.10: fecha, hora, nombre completo y firma)', campos: [
+      ['seguimiento', 'Nota de seguimiento', 'area', 1, 'Valoración, impresión diagnóstica, sugerencias de estudio o de tratamiento…']] },
     'Nota de evolución': EVOLUCION,
     'Nota de consulta externa': { ...EVOLUCION, ref: 'NOM-004 · 6.2 nota de evolución (consulta externa)' },
     'Nota de urgencias': { ref: 'NOM-004 · 7.1 nota inicial de urgencias', campos: [
@@ -23,7 +26,7 @@
     'Nota de interconsulta': { ref: 'NOM-004 · 6.3 nota de interconsulta (médico consultado)', campos: [
       ['solicitante', 'Médico y servicio que solicita la interconsulta', 'campo', 1], ['motivo', 'Motivo de la interconsulta', 'area', 1], [...SV, 1], RESUMEN, RESULTADOS,
       ['criterios', 'Criterios diagnósticos', 'area', 1], ['plan_estudios', 'Plan de estudios', 'area', 1], ['sugerencias', 'Sugerencias diagnósticas y de tratamiento', 'area', 1],
-      DX, ['tratamiento', 'Tratamiento', 'area', 0], PRONOSTICO] },
+      DX, ['tratamiento', 'Tratamiento', 'meds', 0], PRONOSTICO] },
     'Nota de referencia/traslado': { ref: 'NOM-004 · 6.4 nota de referencia o traslado', campos: [
       ['envia', 'Establecimiento que envía', 'campo', 1, '', 'Hospital de Especialidades Médicas Ahualulco'], ['receptor', 'Establecimiento receptor', 'campo', 1],
       ['motivo', 'Motivo del envío', 'area', 1], [...SV, 0],
@@ -55,10 +58,12 @@
       ['fecha_ingreso', 'Fecha de ingreso', 'fecha', 1], ['fecha_egreso', 'Fecha de egreso', 'fecha', 1],
       ['motivo_egreso', 'Motivo del egreso', 'campo', 1, 'Mejoría, curación, alta voluntaria, traslado, defunción…'], ['diagnostico', 'Diagnósticos finales', 'area', 1],
       ['resumen', 'Resumen de la evolución y el estado actual', 'area', 1], ['manejo', 'Manejo durante la estancia hospitalaria', 'area', 1],
-      ['pendientes', 'Problemas clínicos pendientes', 'area', 1, 'Si no hay, escribe «Ninguno»'], ['tratamiento', 'Plan de manejo y tratamiento', 'area', 1],
+      ['pendientes', 'Problemas clínicos pendientes', 'area', 1, 'Si no hay, escribe «Ninguno»'], ['tratamiento', 'Plan de manejo y tratamiento', 'meds', 1],
       ['recomendaciones', 'Recomendaciones para la vigilancia ambulatoria', 'area', 1], ['factores', 'Atención de factores de riesgo (incluye tabaco, alcohol u otras sustancias psicoactivas)', 'area', 1],
       PRONOSTICO, ['defuncion', 'En caso de defunción: causas de la muerte según el certificado y si se solicitó y realizó estudio de necropsia', 'area', 0]] },
   };
+  // Texto de una lista de medicamentos: «1. Metformina 850 mg — 1 tableta vía oral cada 12 horas · 30 días».
+  const medsTexto = (l) => (Array.isArray(l) ? l : []).filter((x) => x && x.m).map((x, i) => `${i + 1}. ${x.m}${x.d ? ' — ' + x.d : ''}${x.du ? ' · ' + x.du : ''}`).join('\n');
   const SIGNOS = [['ta', 'TA (mmHg)'], ['fc', 'FC (lpm)'], ['fr', 'FR (rpm)'], ['temp', 'Temperatura (°C)'], ['sat', 'SatO₂ (%)'], ['peso', 'Peso (kg)'], ['talla', 'Talla (cm)']];
   const SIGNOS_OBLIGATORIOS = ['ta', 'fc', 'fr', 'temp'];
 
@@ -69,6 +74,7 @@
     for (const [k, l, t, ob] of def.campos) {
       if (!ob) continue;
       if (t === 'signos') { const s = c.signos || {}; const sin = SIGNOS_OBLIGATORIOS.filter((x) => !String(s[x] || '').trim()); if (sin.length) f.push('Signos vitales (TA, FC, FR y temperatura)'); }
+      else if (t === 'meds') { const l2 = Array.isArray(c[k + '_meds']) ? c[k + '_meds'].filter((x) => x && x.m) : []; if (!l2.length && !String(c[k] || '').trim()) f.push(l + ' (al menos un medicamento)'); else if (l2.some((x) => !String(x.d || '').trim())) f.push(l + ': dosis, vía y periodicidad de cada medicamento'); }
       else if (!String(c[k] || '').trim()) f.push(l);
     }
     return f;
@@ -79,6 +85,6 @@
     const t = ' ' + String(texto || '').toLowerCase().replace(/[^a-záéíóúñü0-9/]+/g, ' ') + ' ';
     return [...new Set(ABREV.filter((a) => t.includes(' ' + a + ' ')))].map((a) => a.toUpperCase());
   }
-  const api = { NOTAS, SIGNOS, SIGNOS_OBLIGATORIOS, faltantes, abreviaturas };
+  const api = { NOTAS, SIGNOS, SIGNOS_OBLIGATORIOS, faltantes, abreviaturas, medsTexto };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.NOM004 = api;
 })(typeof window !== 'undefined' ? window : globalThis);
