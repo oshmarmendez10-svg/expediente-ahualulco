@@ -207,8 +207,8 @@ $('#pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pi
 
 // ---------- expediente ----------
 function tabsRol() {
-  const t = [['hf', 'Hoja frontal'], ['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
-  if (me.rol === 'recepcion') return t.filter(([k]) => k === 'dat');
+  const t = [['hf', 'Hoja frontal'], ['hx', 'Hojas del expediente'], ['res', 'Resumen'], ['hc', 'Historia clínica'], ['not', 'Notas médicas'], ['op', 'Notas de seguimiento'], ['sv', 'Signos vitales'], ['est', 'Laboratorio e imagen'], ['rx', 'Recetas'], ['ind', 'Indicaciones'], ['dat', 'Datos del paciente'], ['bit', 'Bitácora']];
+  if (me.rol === 'recepcion') return [t.find(([k]) => k === 'dat'), t.find(([k]) => k === 'hx')];
   if (me.rol === 'enfermeria') return t.filter(([k]) => k !== 'bit');
   return t;
 }
@@ -334,6 +334,152 @@ function seccionesNota(n) {
   return viejo.concat(def.campos.map(([k, l, t]) => [k, l, t, t === 'signos' ? svTexto(c.signos) : (t === 'fecha' && c[k] ? c[k].split('-').reverse().join('/') : c[k])])).filter((x) => x[3]);
 }
 
+// ---------- hojas del expediente: admisión, consentimientos e intervención quirúrgica ----------
+// Se llenan en el sistema, se firman con la contraseña de quien las captura y se imprimen con el diseño
+// de las hojas del hospital para recabar las firmas autógrafas (paciente, familiar, testigos).
+let fxForm = null;
+const FX = {
+  admision: { titulo: 'Admisión hospitalaria', roles: ['medico', 'enfermeria', 'recepcion'], campos: (p) => [
+    ['ingreso', 'Fecha de ingreso', 'f', localISO().slice(0, 10)], ['hora', 'Hora de ingreso', 'h', localISO().slice(11, 16)], ['egreso', 'Fecha de egreso', 'f', ''],
+    ['ocupacion', 'Ocupación', 'c', ''], ['telefono', 'Teléfono', 'c', p.telefono || ''], ['domicilio', 'Domicilio', 'c', p.direccion || ''],
+    ['acompana', 'Persona que lo acompaña', 'c', ''], ['parentesco', 'Parentesco con el paciente', 'c', ''], ['responsable', 'Persona responsable del paciente', 'c', ''],
+    ['refiere', 'Médico que lo refiere', 'c', ''], ['servicio', 'Servicio a través del cual ingresa', 'c', p.area || ''], ['dx_ingreso', 'Diagnóstico de ingreso', 'a', dxActivo(p)],
+    ['presupuesto_total', 'Presupuesto aproximado por gastos totales', 'c', ''], ['presupuesto_diario', 'Presupuesto aproximado por gastos diarios', 'c', ''],
+    ['tratante', 'Médico tratante', 'c', p.tratante || ''], ['aportacion', 'Aportación inicial $', 'c', ''], ['dx_egreso', 'Diagnóstico de egreso', 'a', ''],
+    ['familiar', 'Nombre del familiar responsable (quien firma el compromiso de pago)', 'c', ''], ['testigo', 'Nombre del testigo', 'c', '']] },
+  consentimiento: { titulo: 'Carta de consentimiento de atención médica', roles: ['medico'], campos: (p) => [
+    ['diagnostico', 'Diagnóstico', 'a', dxActivo(p)], ['procedimiento', 'Procedimiento(s) propuesto(s)', 'a', ''], ['medico', 'Médico cirujano autorizado (Dr./Dra.)', 'c', me.nombre],
+    ['paciente_firma', 'Nombre de quien firma (paciente o responsable legal)', 'c', `${p.nombre} ${p.apellidos}`], ['testigo1', 'Nombre del testigo 1', 'c', ''], ['testigo2', 'Nombre del testigo 2', 'c', ''],
+    ['cirujano', 'Nombre del cirujano', 'c', me.nombre], ['anestesiologo', 'Nombre del anestesiólogo', 'c', ''], ['fecha_hora', 'Fecha y hora', 'dt', localISO()]] },
+  transfusion: { titulo: 'Consentimiento informado para la transfusión sanguínea', roles: ['medico'], campos: (p) => [
+    ['quien', 'Nombre de quien otorga el consentimiento', 'c', `${p.nombre} ${p.apellidos}`], ['edad', 'Edad (años)', 'c', String(edad(p.nacimiento).v)], ['ine', 'Número de INE', 'c', ''], ['domicilio', 'Domicilio', 'c', p.direccion || ''],
+    ['medico', 'Atendido por el (la) Dr. (Dra.)', 'c', me.nombre], ['dia', 'El día', 'f', localISO().slice(0, 10)], ['elementos', 'Elementos sanguíneos a transfundir', 'a', ''],
+    ['laboratorio', 'Resultados de laboratorio', 'a', ''], ['diagnostico', 'Diagnóstico clínico', 'a', dxActivo(p)], ['decision', 'Decisión del paciente', ['Acepto el procedimiento', 'Rechazo el procedimiento', 'Pendiente (se marca a mano)'], 'Pendiente (se marca a mano)'],
+    ['testigo', 'Nombre del testigo', 'c', '']] },
+  quirurgica: { titulo: 'Autorización, solicitud y registro de intervención quirúrgica', roles: ['medico'], campos: (p) => [
+    ['@', 'Datos de la solicitud'], ['servicio', 'Servicio', 'c', p.especialidad || ''], ['cama', 'Cama número', 'c', p.cama || ''], ['fecha_solicitud', 'Fecha de solicitud', 'f', localISO().slice(0, 10)], ['fecha_solicitada', 'Fecha solicitada', 'f', ''], ['hora_deseada', 'Hora deseada', 'h', ''],
+    ['@', 'Solicitud de operación'], ['dx_preop', 'Diagnóstico preoperatorio', 'a', dxActivo(p)], ['op_proyectada', 'Operación proyectada', 'a', ''], ['caracter', 'Carácter', ['Efectiva', 'Urgencia'], 'Efectiva'],
+    ['ayudante1', 'Ayudante 1°', 'c', ''], ['ayudante2', 'Ayudante 2°', 'c', ''], ['ayudante3', 'Ayudante 3°', 'c', ''], ['sangre_tipo', 'Sangre tipo', 'c', p.sangre || ''], ['sangre_grupo', 'Grupo', 'c', ''],
+    ['sangre_quirofano', 'En quirófano (ml)', 'c', ''], ['sangre_reserva', 'En reserva (ml)', 'c', ''], ['anestesia_sugerida', 'Anestesia sugerida', ['', 'Local', 'Regional', 'General'], ''],
+    ['@', 'Programación del quirófano'], ['prog_dia', 'Día', 'f', ''], ['prog_hora', 'Hora', 'h', ''], ['prog_sala', 'Sala', 'c', ''],
+    ['@', 'Registro de operación (se puede llenar después, en una nueva hoja)'], ['dx_postop', 'Diagnóstico postoperatorio', 'a', ''], ['op_efectuada', 'Operación efectuada', 'a', ''], ['histopatologico', 'Examen histopatológico transoperatorio solicitado e informe', 'a', ''],
+    ['anestesia_admin', 'Anestesia administrada', 'c', ''], ['anestesiologo', 'Anestesiólogo', 'c', ''], ['gasas', 'Cuenta de gasas y canalizaciones realizada por', 'c', ''],
+    ['@', 'Reverso: descripción de la operación'], ['tecnica', '(1) Descripción de la técnica', 'a', ''], ['hallazgos', '(2) Hallazgos operatorios', 'a', ''], ['complicaciones', '(3) Complicaciones transoperatorias', 'a', ''], ['observaciones', '(4) Observaciones', 'a', ''],
+    ['comentario', 'Comentario final', 'a', ''], ['dicto', 'Dictó la operación', 'c', '']] },
+};
+function dxActivo(p) { return (p.diagnosticos || []).filter((x) => x.activo !== 0).map((x) => `${x.cie10 ? x.cie10 + ' ' : ''}${x.descripcion}`).join('; '); }
+const fxDe = (p, tipo) => (p.formatos || []).filter((f) => f.tipo === tipo);
+const fxPuede = (tipo) => FX[tipo].roles.includes(me.rol) && (me.rol !== 'medico' || ch?.puede_editar !== false);
+function fxFormulario(p, tipo) {
+  const prev = fxDe(p, tipo).pop()?.datos || {};
+  const cuerpo = FX[tipo].campos(p).map(([k, l, t, ini]) => {
+    if (k === '@') return `<h4 class="full">${esc(l)}</h4>`;
+    const v = prev[k] ?? ini ?? '';
+    if (Array.isArray(t)) return `<label>${esc(l)}<select name="${k}">${opts(t, v)}</select></label>`;
+    if (t === 'a') return `<label class="full">${esc(l)}<textarea name="${k}">${esc(v)}</textarea></label>`;
+    const ty = t === 'f' ? 'date' : t === 'h' ? 'time' : t === 'dt' ? 'datetime-local' : 'text';
+    return `<label>${esc(l)}<input type="${ty}" name="${k}" value="${esc(v)}"></label>`;
+  }).join('');
+  return `<form class="card" data-form="fx" data-tipo="${tipo}"><h3>${esc(FX[tipo].titulo)}</h3>
+    <p class="mut">${prev && Object.keys(prev).length ? 'Viene prellenado con la última hoja de este tipo; corrige lo que cambió. ' : ''}Al firmar queda guardado sin cambios y se abre para imprimir y recabar las firmas autógrafas.</p>
+    <div class="fgrid fxgrid">${cuerpo}</div><div class="row"><button class="btn">Firmar y ver vista previa</button><button type="button" data-fxcerrar>Cancelar</button></div></form>`;
+}
+function vistaHojasExp(p) {
+  const tarjetas = [
+    ['hf', 'Hoja frontal', 'Siempre al inicio del expediente', 'tab'], ['hc:general', 'Historia clínica general', 'Frente y reverso', 'hc'], ['hc:pediatrica', 'Historia clínica pediátrica', 'Perinatales, vacunas y desarrollo', 'hc'], ['hc:ginecologica', 'Historia clínica ginecológica', 'Gineco-obstétricos y embarazos', 'hc'],
+    ['admision', 'Admisión hospitalaria', 'Con compromiso de pago', 'fx'], ['consentimiento', 'Carta de consentimiento de atención médica', '2 hojas', 'fx'], ['transfusion', 'Consentimiento para transfusión sanguínea', 'Con folio', 'fx'], ['quirurgica', 'Autorización, solicitud y registro de intervención quirúrgica', 'Con reverso de técnica quirúrgica', 'fx']];
+  const visibles = me.rol === 'recepcion' ? tarjetas.filter(([k]) => k === 'admision') : tarjetas;
+  const grid = `<div class="card"><h3>Hojas del expediente clínico</h3><div class="fxcards">${visibles.map(([k, t, sub, modo]) => {
+    const n = modo === 'fx' ? fxDe(p, k).length : modo === 'hc' ? docsDe(p, 'historia').filter((d) => (d.datos.hc_tipo || 'general') === k.split(':')[1]).length : null;
+    const puede = modo === 'fx' ? fxPuede(k) : modo === 'hc' ? edMed() : true;
+    return `<div class="fxc"><b>${esc(t)}</b><small>${esc(sub)}${n !== null ? ` · ${n} firmada${n === 1 ? '' : 's'}` : ''}</small>${puede ? `<button type="button" class="${modo === 'fx' && fxForm === k ? 'btn' : ''}" data-fxabrir="${k}">${modo === 'fx' ? (fxForm === k ? 'Llenando…' : 'Llenar') : 'Abrir'}</button>` : ''}</div>`;
+  }).join('')}</div></div>`;
+  const form = fxForm && fxPuede(fxForm) ? fxFormulario(p, fxForm) : '';
+  const lista = (p.formatos || []).length ? `<div class="card"><h3>Hojas firmadas</h3>${[...p.formatos].reverse().map((f) => `<div class="note"><header><b>${esc(FX[f.tipo]?.titulo || f.tipo)}</b><span class="tag">Folio ${f.folio}</span><span class="tag ok">✓ Firmada</span><span class="mut">${esc(f.autor)} · ${fecha(f.fecha)}</span></header>
+    <div class="row"><button data-prev="fx" data-id="${f.id}">Vista previa</button><button data-imp="fx" data-id="${f.id}">Imprimir</button></div></div>`).join('')}</div>` : '';
+  return grid + form + lista;
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-fxabrir]'), c = e.target.closest('[data-fxcerrar]');
+  if (c) { fxForm = null; return render(); }
+  if (!a) return;
+  const k = a.dataset.fxabrir;
+  if (k === 'hf') { tab = 'hf'; return render(); }
+  if (k.startsWith('hc:')) { hcTipo = k.split(':')[1]; tab = 'hc'; render(); return $('[data-form=docsuelto][data-tipo=historia]')?.scrollIntoView({ block: 'start' }); }
+  fxForm = fxForm === k ? null : k; render(); $('[data-form=fx]')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+const encHosp = (t) => `<div class="fh fxh"><img src="/img/logo.png" alt=""><div class="dr"><b>${esc(t)}</b></div><div class="hs">HOSPITAL DE<small>ESPECIALIDADES MÉDICAS</small>AHUALULCO</div></div>`;
+const lnx = (l, v, cls = '') => `<div class="lnx ${cls}"><span>${l}</span><b>${up(v) || '&nbsp;'}</b></div>`;
+const fdmy = (x) => (x ? x.slice(0, 10).split('-').reverse().join('/') : '');
+const firmaLinea = (rol, nombre = '') => `<div class="fl"><b>${up(nombre) || '&nbsp;'}</b><span>${rol}</span></div>`;
+const selloFx = (f) => `<p class="selloimp">Capturó y firmó electrónicamente: ${esc(f.autor)} · ${fecha(f.fecha)} · folio ${f.folio} · sello ${esc(f.sello.slice(0, 24))}</p>`;
+function hojaFx(p, f) {
+  const d = f.datos, e = edad(p.nacimiento), sexo = p.sexo === 'F' ? 'Femenino' : p.sexo === 'M' ? 'Masculino' : 'Otro', nombre = `${p.nombre} ${p.apellidos}`;
+  if (f.tipo === 'admision') return `<section class="hoja fx">${encHosp('Admisión hospitalaria')}
+    <div class="fxder">${lnx('Fecha de ingreso', fdmy(d.ingreso))}${lnx('Hora de ingreso', d.hora)}${lnx('Fecha de egreso', fdmy(d.egreso))}</div>
+    <div class="fx3">${lnx('Nombre', nombre)}${lnx('Edad', `${e.v} ${e.u}`)}${lnx('Sexo', sexo)}</div><div class="fx2">${lnx('Ocupación', d.ocupacion)}${lnx('Tel.', d.telefono)}</div>
+    ${lnx('Domicilio', d.domicilio)}${lnx('Persona que lo acompaña', d.acompana)}${lnx('Parentesco con el paciente', d.parentesco)}${lnx('Persona responsable del paciente', d.responsable)}${lnx('Médico que lo refiere', d.refiere)}${lnx('Servicio a través del cual ingresa', d.servicio)}
+    ${lnx('Diagnóstico de ingreso', d.dx_ingreso, 'alto')}${lnx('Presupuesto aprox. por gastos totales', d.presupuesto_total)}${lnx('Presupuesto aprox. por gastos diarios', d.presupuesto_diario)}${lnx('Médico tratante', d.tratante)}${lnx('Aportación inicial $', d.aportacion)}${lnx('Diagnóstico de egreso', d.dx_egreso, 'alto')}
+    <p class="fxtxt">Yo <u>&nbsp;${up(d.familiar) || '&nbsp;'.repeat(60)}&nbsp;</u> me comprometo a pagar incondicionalmente al momento de su alta, los gastos generados de la atención médica proporcionada por el Hospital de Especialidades Médicas Ahualulco a mi paciente <u>&nbsp;${up(nombre)}&nbsp;</u> y a su vez estoy consciente de que, al no cubrirlo, estos causarán intereses moratorios del tipo de la tasa bancaria vigente.</p>
+    <div class="fxfirmas">${firmaLinea('Nombre y firma · Familiar responsable', d.familiar)}${firmaLinea('Nombre y firma · Testigo', d.testigo)}</div>${selloFx(f)}</section>`;
+  if (f.tipo === 'consentimiento') {
+    const cl = (n, t) => `<li><b>${n}.-</b> ${t}</li>`;
+    return `<section class="hoja fx pg">${encHosp('Carta de consentimiento de atención médica')}
+    <p class="fxtxt"><b>PACIENTE:</b> Usted tiene el derecho a ser informado acerca de su enfermedad, así como de los procedimientos diagnósticos, médicos o quirúrgicos necesarios de su padecimiento, antes de otorgar o negar su consentimiento, así como de las consecuencias de ello. Esta declaración no pretende alarmarlo ni amedrentarlo, es simplemente un esfuerzo por informarlo mejor.</p>
+    ${lnx('Nombre del paciente', nombre)}${lnx('Diagnóstico', d.diagnostico, 'alto')}${lnx('Procedimiento(s) propuesto(s)', d.procedimiento, 'alto')}
+    <ol class="fxcl">${cl(1, `Por consiguiente autorizo que el Dr.(a) <u>&nbsp;${up(d.medico)}&nbsp;</u>, médico cirujano o titular suplente y sus asistentes asignados por el Hospital, realicen los procedimientos quirúrgicos y terapéuticos que consideren necesarios en el ejercicio de su juicio profesional.`)}
+    ${cl(2, 'Consiento en la administración de anestesia general, regional o local aplicada por o bajo la dirección del médico cirujano, así como el uso de drogas anestésicas.')}
+    ${cl(3, 'Entiendo que el médico cirujano puede descubrir otros trastornos o enfermedades diferentes a los que fueron planeados y autorizo a él y a sus ayudantes a realizar los procedimientos que sean requeridos según su valoración profesional.')}
+    ${cl(4, 'Así como puede haber riesgos y peligros por dejar mi padecimiento actual sin tratamiento, también existen riesgos y peligros relacionados con los procedimientos quirúrgicos de mi caso específico como son: hemorragia, infección, lesión nerviosa, formación de adherencias, perforación intestinal, paro cardiaco y otros eventos relacionados con cualquier procedimiento médico quirúrgico.')}
+    ${cl(5, 'Entiendo que el uso de anestesia puede provocar complicaciones como trastornos respiratorios, reacciones alérgicas, hepatitis, parálisis, trastornos cerebrales e incluso la muerte. Comprendo que la anestesia encierra riesgos y accidentes adicionales, pero pido que sea realizada para el alivio y protección contra el dolor durante mi tratamiento.')}
+    ${cl(6, 'Consiento que se me administre sangre y sus derivados y/o los medicamentos y terapia que consideren necesarios, a juicio del médico titular o suplente designados. En caso de que por profesar una religión no se me permita la transfusión de sangre y sus derivados, me comprometo a presentar una constancia expedida por las autoridades de mi congregación, bajo mi responsabilidad.')}</ol></section>
+    <section class="hoja fx">${encHosp('Carta de consentimiento de atención médica')}<ol class="fxcl" start="7">
+    ${cl(7, 'Se me ofrecen todas las facilidades para preguntar acerca de mi enfermedad, los diferentes tipos de anestesia y de tratamiento, procedimientos que serán utilizados, riesgos y accidentes implicados. Comprendo que la práctica de la medicina y la cirugía no son ciencias exactas y reconozco que no se me ha asegurado ni garantizado nada con relación a los resultados del tratamiento(s), procedimiento(s) y operaciones mencionadas; es posible que el padecimiento pueda regresar después del mismo.')}
+    ${cl(8, 'Entiendo y acepto que en caso de existir, previo a la realización de mi cirugía, una URGENCIA QUIRÚRGICA que ponga en riesgo la vida de otro paciente, mi cirugía puede ser diferida y reprogramada en breve.')}
+    ${cl(9, 'Considero contar con la información suficiente para otorgar este consentimiento informado y confirmo que me han explicado esta forma en todos sus detalles, que he leído o me han leído, que los espacios en blanco fueron llenados en mi presencia y que entiendo su contenido.')}</ol>
+    <div class="fxfirmas uno">${firmaLinea('Nombre y firma del paciente', d.paciente_firma)}</div>
+    <div class="fxfirmas">${firmaLinea('Nombre y firma del testigo', d.testigo1)}${firmaLinea('Nombre y firma del testigo', d.testigo2)}</div>
+    <div class="fxfirmas">${firmaLinea('Nombre y firma del cirujano', d.cirujano)}${firmaLinea('Nombre y firma del anestesiólogo', d.anestesiologo)}</div>
+    ${lnx('Fecha y hora', d.fecha_hora ? fdmy(d.fecha_hora) + ' ' + d.fecha_hora.slice(11, 16) : '')}${selloFx(f)}</section>`;
+  }
+  if (f.tipo === 'transfusion') {
+    const ac = d.decision === 'Acepto el procedimiento' ? 'X' : '&nbsp;', re = d.decision === 'Rechazo el procedimiento' ? 'X' : '&nbsp;';
+    return `<section class="hoja fx">${encHosp('Consentimiento informado para la transfusión sanguínea')}
+    <div class="fxfolio"><div><span>Folio</span><b>Nº ${String(f.folio).padStart(4, '0')}</b></div><div><span>Fecha</span><b>${fdmy(f.fecha.slice(0, 10) === d.dia ? d.dia : localISO(new Date(f.fecha)).slice(0, 10))}</b></div></div>
+    <p class="fxtxt">Yo, <u>&nbsp;${up(d.quien)}&nbsp;</u> de <u>&nbsp;${up(d.edad)}&nbsp;</u> años de edad, que me identifico con la INE número <u>&nbsp;${up(d.ine) || '&nbsp;'.repeat(30)}&nbsp;</u> y domicilio en <u>&nbsp;${up(d.domicilio)}&nbsp;</u>, por medio del presente documento hago constar lo siguiente:</p>
+    <ul class="fxtxt"><li>Que he acudido al HOSPITAL DE ESPECIALIDADES MÉDICAS AHUALULCO, donde he sido atendido por el (la) Dr. (Dra.) <u>&nbsp;${up(d.medico)}&nbsp;</u> el día <u>&nbsp;${fdmy(d.dia)}&nbsp;</u>.</li>
+    <li>Que se me ha explicado la necesidad de que me sean transfundidos los siguientes elementos sanguíneos: <u>&nbsp;${up(d.elementos)}&nbsp;</u>.</li>
+    <li>Esto con base en los resultados de laboratorio obtenidos, que son los siguientes: <u>&nbsp;${up(d.laboratorio)}&nbsp;</u>.</li>
+    <li>Tomando en cuenta mi diagnóstico clínico, que se detalla a continuación: <u>&nbsp;${up(d.diagnostico)}&nbsp;</u>.</li></ul>
+    <p class="fxtxt"><b>Reconozco:</b></p><ul class="fxtxt"><li>Que se me brindó la oportunidad de hacer preguntas y aclarar mis dudas respecto al procedimiento, mismas que fueron contestadas por personal de salud capacitado.</li>
+    <li>Que entiendo que el cruce de pilotos genera costos.</li><li>Que por propia voluntad y con pleno conocimiento de causa, consiento la transfusión que se me ha indicado y autorizo al personal de salud del Hospital de Especialidades Médicas Ahualulco a atender las complicaciones que de esta pudieran surgir.</li>
+    <li>Una vez que se me han explicado los beneficios y posibles complicaciones de la transfusión:</li></ul>
+    <div class="fxdec"><span>( ${ac} ) <b>Acepto el procedimiento</b></span><span>( ${re} ) <b>Rechazo el procedimiento</b></span></div>
+    <div class="fxfirmas">${firmaLinea('Firma del paciente', d.quien)}${firmaLinea('Firma de testigo', d.testigo)}</div><div class="fxfirmas uno">${firmaLinea('Firma del médico', d.medico)}</div>${selloFx(f)}</section>`;
+  }
+  if (f.tipo === 'quirurgica') {
+    const fila = (cs) => `<tr>${cs.map(([l, v, sp]) => `<td${sp ? ` colspan="${sp}"` : ''}><span>${l}</span><b>${up(v) || '&nbsp;'}</b></td>`).join('')}</tr>`;
+    const mk = (v, x) => (v === x ? 'X' : '\u00a0\u00a0');
+    return `<section class="hoja fx pg">${encHosp('Autorización, solicitud y registro de intervención quirúrgica')}
+    <table class="fxt">${fila([['Servicio', d.servicio, 2], ['Cama número', d.cama]])}${fila([['Fecha de solicitud', fdmy(d.fecha_solicitud)], ['Fecha solicitada', fdmy(d.fecha_solicitada)], ['Hora deseada', d.hora_deseada]])}</table>
+    <div class="fxst">Autorización del paciente</div><p class="fxtxt">Autorizo a los médicos del Hospital de Especialidades Médicas Ahualulco para que efectúen las intervenciones quirúrgicas que sean necesarias para el alivio o curación de mi padecimiento, en la inteligencia de que no desconozco los riesgos a que quedo sujeto por el padecimiento quirúrgico y anestésico.</p>
+    <div class="fxfirmas">${firmaLinea('Nombre y firma del paciente', nombre)}${firmaLinea('Firma de la persona legalmente responsable')}</div>
+    <div class="fxst">Solicitud de operación</div><table class="fxt">${fila([['Diagnóstico preoperatorio', d.dx_preop, 3]])}${fila([['Operación proyectada', d.op_proyectada, 3]])}
+    ${fila([['Efectiva', `( ${mk(d.caracter, 'Efectiva')} )`], ['Urgencia', `( ${mk(d.caracter, 'Urgencia')} )`], ['Ayudante 1°', d.ayudante1]])}${fila([['Ayudante 2°', d.ayudante2], ['Ayudante 3°', d.ayudante3], ['Sangre tipo / grupo', [d.sangre_tipo, d.sangre_grupo].filter(Boolean).join(' · ')]])}
+    ${fila([['En quirófano (ml)', d.sangre_quirofano], ['En reserva (ml)', d.sangre_reserva], ['Anestesia sugerida', `Local ( ${mk(d.anestesia_sugerida, 'Local')} ) Regional ( ${mk(d.anestesia_sugerida, 'Regional')} ) General ( ${mk(d.anestesia_sugerida, 'General')} )`]])}</table>
+    <div class="fxfirmas uno">${firmaLinea('Firma del jefe de servicio')}</div>
+    <div class="fxst">Programación del quirófano</div><table class="fxt">${fila([['Día', fdmy(d.prog_dia)], ['Hora', d.prog_hora], ['Sala', d.prog_sala]])}</table><div class="fxfirmas uno">${firmaLinea('Firma del encargado del quirófano')}</div>
+    <div class="fxst">Registro de operación</div><table class="fxt">${fila([['Diagnóstico postoperatorio', d.dx_postop, 3]])}${fila([['Operación efectuada', d.op_efectuada, 3]])}${fila([['Examen histopatológico transoperatorio solicitado e informe', d.histopatologico, 3]])}
+    ${fila([['Anestesia administrada', d.anestesia_admin], ['Anestesiólogo', d.anestesiologo, 2]])}${fila([['Cuenta de gasas y canalizaciones realizada por', d.gasas, 3]])}</table>
+    <div class="fxfirmas uno">${firmaLinea('Firma del cirujano', f.autor)}</div>${selloFx(f)}</section>
+    <section class="hoja fx"><div class="fxrev"><div class="fxrevt">Descripción de técnica (1), hallazgos operatorios (2), complicaciones transoperatorias (3) y observaciones (4)</div>
+    <div class="fxrevc">${[['(1) Técnica', d.tecnica], ['(2) Hallazgos operatorios', d.hallazgos], ['(3) Complicaciones transoperatorias', d.complicaciones], ['(4) Observaciones', d.observaciones]].map(([l, v]) => `<p><b>${l}:</b> ${esc(v || '').replace(/\n/g, '<br>')}</p>`).join('')}</div>
+    <div class="fxrevt izq">Comentario final</div><div class="fxrevc corto">${esc(d.comentario || '').replace(/\n/g, '<br>')}</div></div>
+    <div class="fxfirmas">${firmaLinea('Dictó la operación', d.dicto)}${firmaLinea('Firma del cirujano', f.autor)}</div></section>`;
+  }
+  return '';
+}
+
 const VISTAS = {
   res: (p) => {
     const ult = p.notas.find((n) => n.estado === 'firmada');
@@ -382,6 +528,7 @@ const VISTAS = {
   ind: (p) => vistaIndicaciones(p),
   op: (p) => vistaOpiniones(p),
   hf: (p) => vistaHojaFrontal(p),
+  hx: (p) => vistaHojasExp(p),
   rxViejo: (p) => `${edMed() ? `<form class="card" data-form="receta"><h3>Nueva receta</h3>
       ${p.alergias.length ? `<div class="alg">⚠ Revisa alergias: ${p.alergias.map((a) => esc(a.sustancia)).join(', ')}</div>` : ''}
       <div id="rxItems">${rxFila()}</div><button type="button" class="link" data-act="rxMas">+ Agregar medicamento</button>
@@ -554,6 +701,15 @@ $('#view').addEventListener('submit', async (e) => {
     if (tipo === 'atencion') {
       const r = await api(`/api/pacientes/${id}/atenciones`, { method: 'POST', body: { tipo: fd.get('tipo'), cama: fd.get('cama'), diagnostico: fd.get('diagnostico'), signos: leerSv(fd) } });
       toast(`Folio ${r.folio} asignado`); docForm = null; return recargar();
+    }
+    if (tipo === 'fx') {
+      const t = f.dataset.tipo, datos = {};
+      for (const [k, v] of fd.entries()) datos[k] = String(v).trim();
+      const pw = await pedirPassword('Firmar ' + FX[t].titulo.toLowerCase()); if (!pw) return;
+      const r = await api(`/api/pacientes/${id}/formatos`, { method: 'POST', body: { tipo: t, datos, password: pw.password } });
+      toast(`${FX[t].titulo}: folio ${r.folio}`); fxForm = null; await recargar();
+      const nuevo = (ch.formatos || []).find((x) => x.id === r.id); if (nuevo) vistaPrevia(hojaFx(ch, nuevo));
+      return;
     }
     if (tipo === 'hojafrontal') {
       await api(`/api/pacientes/${id}/hoja-frontal`, { method: 'PUT', body: leerHojaFrontal(fd) });
@@ -1148,6 +1304,7 @@ function expedienteHtml(p) {
     ${sec(`Notas médicas (${notas.length})`, notas.map((n) => `<article class="xn"><header><b>${esc(n.tipo)}</b> · ${fecha(n.firmada || n.creada)} · ${esc(n.autor)}${n.especialidad ? ' · ' + esc(n.especialidad) : ''}${n.cedula ? ' · Céd. ' + esc(n.cedula) : ''}</header>
       ${n.subjetivo ? `<p><i>Subjetivo:</i> ${esc(n.subjetivo)}</p>` : ''}${n.objetivo ? `<p><i>Exploración:</i> ${esc(n.objetivo)}</p>` : ''}${n.diagnostico ? `<p><i>Diagnóstico:</i> ${esc(n.diagnostico)}</p>` : ''}${n.plan ? `<p><i>Plan:</i> ${esc(n.plan)}</p>` : ''}${n.pronostico ? `<p><i>Pronóstico:</i> ${esc(n.pronostico)}</p>` : ''}
       ${(n.adendas || []).map((a) => `<p class="xa"><i>Adenda ${fecha(a.fecha)} · ${esc(a.autor)}:</i> ${esc(a.texto)}</p>`).join('')}<p class="sello">Firmada · sello ${esc((n.sello || '').slice(0, 16))}…</p></article>`).join('') || '<p>Sin notas firmadas.</p>')}
+    ${(p.formatos || []).length ? sec(`Hojas del expediente firmadas (${p.formatos.length})`, `<table class="xt"><thead><tr><th>Hoja</th><th>Folio</th><th>Firmó</th><th>Fecha</th></tr></thead><tbody>${p.formatos.map((f) => `<tr><td>${esc(FX[f.tipo]?.titulo || f.tipo)}</td><td>${f.folio}</td><td>${esc(f.autor)}</td><td>${fecha(f.fecha)}</td></tr>`).join('')}</tbody></table>`) : ''}
     ${(p.opiniones || []).length ? sec(`Notas de seguimiento (${p.opiniones.length})`, p.opiniones.map((o, k) => `<article class="xn"><header><b>Nota de seguimiento ${k + 1}</b> · ${esc(o.autor)}${o.especialidad ? ' · ' + esc(o.especialidad) : ''} · firmada ${fecha(o.fecha)}</header><p>${esc(o.texto).replace(/\n/g, '<br>')}</p><small class="mut">Sello ${esc(o.sello.slice(0, 24))}</small></article>`).join('')) : ''}
     ${sec('Atenciones y formatos', p.atenciones.length ? `<table class="xt"><thead><tr><th>Folio</th><th>Tipo</th><th>Fecha</th><th>Médico</th><th>Diagnóstico</th><th>Formatos</th></tr></thead><tbody>${p.atenciones.map((a) => `<tr><td>${a.folio}</td><td>${esc(a.tipo)}</td><td>${fecha(a.fecha)}</td><td>${esc(a.medico)}</td><td>${esc(a.diagnostico || '')}</td><td>${a.documentos.map((d) => `<button class="link np" data-fmt="print" data-aid="${a.id}" data-did="${d.id}">${esc(FORMATOS[d.tipo])}</button><span class="po">${esc(FORMATOS[d.tipo])}</span>`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>` : '<p>Sin atenciones con folio.</p>')}
     ${sec('Signos vitales', p.signos.length ? `<table class="xt"><thead><tr><th>Fecha</th><th>TA</th><th>FC</th><th>FR</th><th>Temp</th><th>SatO₂</th><th>Glucosa</th><th>Peso</th><th>Registró</th></tr></thead><tbody>${p.signos.map((x) => `<tr><td>${fecha(x.fecha)}</td><td>${esc(x.ta || '—')}</td><td>${x.fc ?? '—'}</td><td>${x.fr ?? '—'}</td><td>${x.temp ?? '—'}</td><td>${x.sat ?? '—'}</td><td>${x.glucosa ?? '—'}</td><td>${x.peso ?? '—'}</td><td>${esc(x.registro)}</td></tr>`).join('')}</tbody></table>` : '<p>Sin registros.</p>')}
@@ -1290,6 +1447,7 @@ function hojaRespuesta(p, s, a) {
 }
 function hojaDe(tipo, id, aid) {
   if (tipo === 'nota') { const n = ch.notas.find((x) => x.id === id); return n ? { html: hojaNota(ch, n) } : null; }
+  if (tipo === 'fx') { const f = (ch.formatos || []).find((x) => x.id === id); return f ? { html: hojaFx(ch, f) } : null; }
   if (tipo === 'frontal') return { html: hojaFrontal(ch, hojaFrontalActual(ch)).replace('hoja pg hfr', 'hoja hfr') };
   if (tipo === 'opinion') { const i = ch.opiniones.findIndex((x) => x.id === id); return i < 0 ? null : { html: hojaOpinion(ch, ch.opiniones[i], i) }; }
   if (tipo === 'opiniones') return { html: ch.opiniones.map((o, i, l) => hojaOpinion(ch, o, i).replace('<section class="hoja', i < l.length - 1 ? '<section class="hoja pg' : '<section class="hoja')).join('') };

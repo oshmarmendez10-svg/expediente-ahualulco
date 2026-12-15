@@ -236,6 +236,21 @@ DROP TRIGGER IF EXISTS opinion_sin_borrar;
 CREATE TRIGGER opinion_fija BEFORE UPDATE ON opiniones BEGIN SELECT RAISE(ABORT, 'Una nota de seguimiento firmada no se puede modificar'); END;
 CREATE TRIGGER opinion_sin_borrar BEFORE DELETE ON opiniones BEGIN SELECT RAISE(ABORT, 'Las notas de seguimiento firmadas no se borran'); END;
 CREATE INDEX IF NOT EXISTS ix_opi_pac ON opiniones(paciente_id, id);
+-- Hojas del expediente (admisión, consentimientos, intervención quirúrgica): firmadas por quien las captura, sin cambios después.
+CREATE TABLE IF NOT EXISTS formatos (
+  id INTEGER PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+  tipo TEXT NOT NULL,
+  folio INTEGER NOT NULL,
+  datos TEXT NOT NULL,
+  autor_id INTEGER NOT NULL REFERENCES usuarios(id),
+  perfil TEXT,
+  fecha TEXT NOT NULL,
+  sello TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS formato_fijo BEFORE UPDATE ON formatos BEGIN SELECT RAISE(ABORT, 'Un formato firmado no se puede modificar'); END;
+CREATE TRIGGER IF NOT EXISTS formato_sin_borrar BEFORE DELETE ON formatos BEGIN SELECT RAISE(ABORT, 'Los formatos firmados no se borran'); END;
+CREATE INDEX IF NOT EXISTS ix_fmt_pac ON formatos(paciente_id, tipo, id);
 CREATE INDEX IF NOT EXISTS ix_notas_pac ON notas(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_signos_pac ON signos(paciente_id);
 CREATE INDEX IF NOT EXISTS ix_bit_pac ON bitacora(paciente_id);

@@ -292,6 +292,26 @@ app.post('/api/pacientes', auth, rol('medico', 'recepcion', 'enfermeria'), (req,
   res.json(p);
 });
 
+// ---------- hojas del expediente: admisión, consentimientos e intervención quirúrgica ----------
+const FORMATOS_EXP = { admision: ['medico', 'enfermeria', 'recepcion'], consentimiento: ['medico'], transfusion: ['medico'], quirurgica: ['medico'] };
+app.post('/api/pacientes/:id/formatos', auth, pacienteOk, async (req, res) => {
+  const tipo = String(req.body?.tipo || ''), roles = FORMATOS_EXP[tipo];
+  if (!roles) return err(res, 400, 'Formato no válido');
+  if (!roles.includes(req.user.rol)) return err(res, 403, 'Tu perfil no puede llenar este formato');
+  if (req.user.rol === 'medico' && !puedeEscribir(req.user, req.pac)) return err(res, 403, 'Este paciente es de otro médico: solo puedes consultarlo');
+  const d = req.body?.datos;
+  if (!d || typeof d !== 'object') return err(res, 400, 'Faltan los datos del formato');
+  // Solo texto: cada valor se recorta; las tablas no se usan en estos formatos.
+  const datos = Object.fromEntries(Object.entries(d).slice(0, 80).map(([k, v]) => [String(k).slice(0, 40), Array.isArray(v) ? v.slice(0, 10).map((x) => txt(x, 200) || '') : txt(v, 4000) || '']));
+  if (!(await confirmaPassword(req, res))) return;
+  const folio = db.prepare('SELECT COALESCE(MAX(folio), 0) + 1 AS n FROM formatos WHERE tipo = ?').get(tipo).n;
+  const fecha = ahora(), pf = JSON.stringify(perfil(req.user)), js = JSON.stringify(datos);
+  const sello = sha([req.pac.id, tipo, folio, js, req.user.id, fecha, pf].join('|'));
+  const r = db.prepare('INSERT INTO formatos (paciente_id, tipo, folio, datos, autor_id, perfil, fecha, sello) VALUES (?,?,?,?,?,?,?,?)').run(req.pac.id, tipo, folio, js, req.user.id, pf, fecha, sello);
+  log(req, 'Firmó formato', req.pac.id, `${tipo} folio ${folio}`);
+  res.json({ ok: true, id: Number(r.lastInsertRowid), folio });
+});
+
 // Hoja frontal: datos de ingreso, médicos, diagnósticos comprobados y procedimientos. Cada cambio queda en la bitácora.
 app.put('/api/pacientes/:id/hoja-frontal', auth, rol('medico', 'enfermeria'), pacienteOk, escritura, (req, res) => {
   const b = req.body || {}, t = (v, n = 200) => txt(v, n) || '';
@@ -330,7 +350,9 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
     consentimiento_privacidad: !!p.consentimiento_privacidad, puede_editar: puedeEscribir(req.user, p),
   };
   if (req.query.refresco !== '1') log(req, 'Abrió el expediente', p.id);
-  if (r === 'recepcion') return res.json({ ...base, clinico: false });
+  const formatos = db.prepare(`SELECT f.id, f.tipo, f.folio, f.datos, f.fecha, f.sello, f.perfil, f.autor_id, u.nombre AS autor FROM formatos f JOIN usuarios u ON u.id = f.autor_id WHERE f.paciente_id = ? ORDER BY f.id`).all(p.id)
+    .map((f) => ({ ...f, datos: JSON.parse(f.datos), perfil: f.perfil ? JSON.parse(f.perfil) : null }));
+  if (r === 'recepcion') return res.json({ ...base, clinico: false, formatos: formatos.filter((f) => f.tipo === 'admision') });
   const notas = db.prepare(`SELECT n.*, u.nombre AS autor, u.cedula, u.universidad, u.profesion, u.cedula_esp, u.reg_ssa, u.telefono, u.domicilio, u.correo, u.especialidad AS esp_autor FROM notas n JOIN usuarios u ON u.id = n.autor_id
     WHERE n.paciente_id = ? AND (n.estado = 'firmada' OR n.autor_id = ?) ORDER BY COALESCE(n.firmada, n.creada) DESC`).all(p.id, req.user.id);
   const adendas = db.prepare(`SELECT a.*, u.nombre AS autor FROM adendas a JOIN usuarios u ON u.id = a.autor_id
@@ -343,6 +365,7 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
   res.json({
     ...base, clinico: true,
     hoja_frontal: p.hoja_frontal ? JSON.parse(p.hoja_frontal) : null,
+    formatos,
     historia: { heredofamiliares: p.hc_heredofamiliares, patologicos: p.hc_patologicos, no_patologicos: p.hc_no_patologicos, gineco: p.hc_gineco, padecimiento: p.hc_padecimiento },
     alergias: db.prepare(`SELECT a.*, u.nombre AS registro FROM alergias a JOIN usuarios u ON u.id = a.registro_id WHERE paciente_id = ? AND activa = 1 ORDER BY fecha`).all(p.id),
     diagnosticos: db.prepare(`SELECT d.*, u.nombre AS registro FROM diagnosticos d JOIN usuarios u ON u.id = d.registro_id WHERE paciente_id = ? ORDER BY activo DESC, fecha DESC`).all(p.id),

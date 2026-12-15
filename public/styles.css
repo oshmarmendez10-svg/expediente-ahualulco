@@ -588,3 +588,47 @@ div.ant.antx{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.3fr) 30px}
 /* hoja frontal al inicio del expediente completo en pantalla */
 .hfpant{background:#fff;border:1px solid #d5dee6;border-radius:12px;padding:18px 22px;margin:0 0 18px;max-width:900px}
 .fmt .hfr .fh .dr b{font-size:16pt;color:#1f4f78}
+/* hojas del expediente */
+.fxcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.fxc{border:1px solid #d5dee6;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;background:#fff}
+.fxc b{color:#1f4f78;font-size:14px}
+.fxc small{color:#6b7c8a;font-size:12px}
+.fxc button{align-self:flex-start;margin-top:6px;padding:6px 14px;border-radius:999px}
+.fxgrid .full,.fxgrid h4{grid-column:1/-1}
+.fxgrid h4{margin:10px 0 0}
+.fmt .fxh{grid-template-columns:70px 1fr 130px}
+.fmt .fxh .dr b{font-size:14pt;color:#1f5f99}
+.fmt .lnx{display:flex;gap:6px;align-items:flex-end;margin-top:7px;font-size:9.5pt;break-inside:avoid}
+.fmt .lnx span{color:#1f5f99;white-space:nowrap}
+.fmt .lnx b{flex:1;border-bottom:1px solid #6f97bb;font-weight:600;min-height:14px;padding:0 4px}
+.fmt .lnx.alto b{min-height:30px}
+.fmt .fxder{width:52%;margin-left:auto;margin-bottom:10px}
+.fmt .fx3{display:grid;grid-template-columns:3fr 1fr 1fr;gap:0 10px}
+.fmt .fx2{display:grid;grid-template-columns:2fr 1fr;gap:0 10px}
+.fmt .fxtxt{font-size:9.3pt;line-height:1.5;color:#1f4f78;margin:10px 0 0;text-align:justify}
+.fmt ul.fxtxt{padding-left:18px}
+.fmt .fxtxt u{color:#111;font-weight:600;text-decoration-color:#6f97bb}
+.fmt .fxcl{list-style:none;padding:0;margin:10px 0 0;font-size:9.3pt;line-height:1.5;color:#1f4f78}
+.fmt .fxcl li{margin:0 0 10px;text-align:justify}
+.fmt .fxcl u{color:#111;font-weight:600}
+.fmt .fxfirmas{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:34px;break-inside:avoid}
+.fmt .fxfirmas.uno{grid-template-columns:1fr;width:50%;margin-left:auto;margin-right:auto}
+.fmt .fl{border-top:1px solid #1f4f78;text-align:center;padding-top:2px;font-size:8pt;color:#1f4f78}
+.fmt .fl b{display:block;color:#111;font-size:8.5pt;margin-top:-16px;margin-bottom:6px}
+.fmt .fl span{display:block}
+.fmt .fxfolio{display:flex;gap:12px;justify-content:flex-end;margin:-4px 0 8px}
+.fmt .fxfolio div{border:1.5px solid #1f5f99;border-radius:6px;min-width:110px;text-align:center;overflow:hidden}
+.fmt .fxfolio span{display:block;background:#1f5f99;color:#fff;font-size:7.5pt;font-weight:bold;text-transform:uppercase;padding:1px}
+.fmt .fxfolio b{display:block;font-size:11pt;color:#b3261e;padding:2px 6px}
+.fmt .fxdec{display:flex;justify-content:space-around;margin-top:14px;font-size:10pt;color:#1f4f78}
+.fmt .fxst{text-align:center;font-weight:bold;color:#1f5f99;font-size:9pt;text-transform:uppercase;margin:14px 0 4px}
+.fmt .fxt{width:100%;border-collapse:collapse;border:1.5px solid #1f5f99}
+.fmt .fxt td{border:1px solid #6f97bb;padding:2px 5px;vertical-align:top;font-size:8.5pt}
+.fmt .fxt td span{display:block;color:#1f5f99;font-size:7.5pt}
+.fmt .fxt td b{display:block;min-height:13px;font-weight:600}
+.fmt .fxrev{border:1.5px solid #1f5f99}
+.fmt .fxrevt{text-align:center;color:#1f5f99;font-size:10pt;padding:4px;border-bottom:1.5px solid #1f5f99}
+.fmt .fxrevt.izq{text-align:left;font-size:8.5pt;border-top:1.5px solid #1f5f99}
+.fmt .fxrevc{min-height:175mm;padding:0 8px;font-size:9.5pt;line-height:18px;background:repeating-linear-gradient(#fff 0,#fff 17px,#9fbbd6 17px,#9fbbd6 18px)}
+.fmt .fxrevc.corto{min-height:32mm}
+.fmt .fxrevc p{margin:0}
