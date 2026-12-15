@@ -336,6 +336,8 @@ app.get('/api/pacientes/:id', auth, pacienteOk, (req, res) => {
     estudios: db.prepare(`SELECT e.id, e.tipo, e.nombre, e.resultado, e.estado, e.fecha, e.archivo_nombre, (e.archivo IS NOT NULL) AS tiene_archivo, u.nombre AS registro
       FROM estudios e JOIN usuarios u ON u.id = e.registro_id WHERE paciente_id = ? ORDER BY fecha DESC`).all(p.id),
     notas, recetas,
+    opiniones: db.prepare(`SELECT o.id, o.texto, o.fecha, o.perfil, o.sello, o.autor_id, u.nombre AS autor, u.especialidad FROM opiniones o JOIN usuarios u ON u.id = o.autor_id WHERE o.paciente_id = ? ORDER BY o.id`).all(p.id)
+      .map((o) => ({ ...o, perfil: o.perfil ? JSON.parse(o.perfil) : null })),
     solicitudes: db.prepare(`SELECT s.*, d.nombre AS de_nombre, para.nombre AS para_nombre, para.cedula AS para_cedula, para.universidad AS para_universidad, para.profesion AS para_profesion
       FROM solicitudes s JOIN usuarios d ON d.id = s.de_id JOIN usuarios para ON para.id = s.para_id WHERE s.paciente_id = ? ORDER BY s.id DESC`).all(p.id),
     atenciones: (() => {
@@ -426,6 +428,30 @@ function faltaParaFirmar(n) {
   if (n.campos) { const f = NOM004.faltantes(n.tipo, JSON.parse(n.campos)); return f.length ? 'Para firmar (NOM-004) falta: ' + f.join('; ') : ''; }
   return !n.diagnostico || !n.plan ? 'Para firmar, la nota necesita al menos diagnóstico y plan' : '';
 }
+
+// ---------- opiniones de otros médicos sobre el caso ----------
+// Cualquier médico puede opinar sobre cualquier paciente (aunque no sea el tratante). Se firma con su
+// contraseña al guardar y queda fija; el sello encadena cada opinión con la anterior del mismo paciente.
+app.post('/api/pacientes/:id/opiniones', auth, rol('medico'), pacienteOk, async (req, res) => {
+  const texto = txt(req.body?.texto, 8000);
+  if (!texto || texto.length < 3) return err(res, 400, 'Escribe tu opinión del caso');
+  if (!(await confirmaPassword(req, res))) return;
+  const fecha = ahora(), pf = JSON.stringify(perfil(req.user));
+  const previo = db.prepare('SELECT sello FROM opiniones WHERE paciente_id = ? ORDER BY id DESC LIMIT 1').get(req.pac.id)?.sello || '';
+  const sello = sha([previo, req.pac.id, req.user.id, texto, fecha, pf].join('|'));
+  const r = db.prepare('INSERT INTO opiniones (paciente_id, autor_id, texto, fecha, perfil, sello) VALUES (?,?,?,?,?,?)').run(req.pac.id, req.user.id, texto, fecha, pf, sello);
+  log(req, 'Firmó opinión del caso', req.pac.id, `Opinión #${r.lastInsertRowid}`);
+  res.json({ ok: true, id: Number(r.lastInsertRowid), sello });
+});
+// Verifica que ninguna opinión del paciente se haya alterado (recalcula la cadena completa).
+app.get('/api/pacientes/:id/opiniones/verificar', auth, pacienteOk, (req, res) => {
+  let previo = '', ok = true;
+  for (const o of db.prepare('SELECT * FROM opiniones WHERE paciente_id = ? ORDER BY id').all(req.pac.id)) {
+    if (sha([previo, o.paciente_id, o.autor_id, o.texto, o.fecha, o.perfil].join('|')) !== o.sello) { ok = false; break; }
+    previo = o.sello;
+  }
+  res.json({ ok });
+});
 
 app.post('/api/pacientes/:id/notas', auth, rol('medico'), pacienteOk, escritura, async (req, res) => {
   const { n, error } = camposNota(req.body || {});
